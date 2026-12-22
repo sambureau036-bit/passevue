@@ -1,0 +1,355 @@
+# Passevue
+
+Galerie photo locale : chaque dossier de photos devient une collection, avec sa carte, comme sur une planche-contact.
+Aucune photo n'est jamais modifiée, déplacée, remplacée ni effacée. Passevue n'écrit dans le dossier de photos que pour y ajouter
+les photos importées d'une carte (« Nouvelle collection », plus bas) et pour donner des étoiles, dans le `.xmp` à côté du RAW
+(« Étoiles et Lightroom »). Aucun compte. Les photos ne quittent pas l'ordinateur. Passevue
+utilise le composant WebView2 de Windows, que Microsoft met à jour par Internet.
+
+## Installer
+
+Télécharger le fichier : [dernière version](https://github.com/sambureau036-bit/passevue/releases/latest) (Windows 10 ou 11).
+
+`Passevue_<version>_x64-setup.exe` installe Passevue pour le compte Windows courant, sans droits d'administrateur, avec une entrée dans
+le menu Démarrer. Il télécharge le composant WebView2 de Microsoft s'il manque. Il parle français sur un Windows en français, anglais
+ailleurs (`installateur/francais.nsh` et `anglais.nsh`).
+
+- Nouvelle version : lancer le nouveau fichier. Il remplace le programme sans rien demander sur l'ancien ; favoris, tri et titres restent.
+  Si Passevue est ouverte, il propose de la fermer. Une version plus ancienne que celle du PC est refusée.
+- Passevue s'est appelée Planche jusqu'à la version 0.2.0. L'installateur retire l'ancien programme et ses raccourcis ; le tri est repris
+  tel quel. Le programme reste `planche.exe` et ses données restent dans `fr.planche.galerie` : ces noms-là ne changent pas.
+- Désinstaller : Paramètres > Applications. Favoris, tri et titres restent, sauf si l'on coche « Effacer aussi mes favoris, mon tri et mes
+  titres (définitif) ». Les photos ne sont jamais touchées.
+- L'installateur n'est pas signé : Windows avertit (« Informations complémentaires », puis « Exécuter quand même »), et le refuse quand
+  le Contrôle intelligent des applications est activé. Message prêt à envoyer aux testeurs : `essais/message-testeurs.md`.
+
+Si WebView2 manque ou date trop (avant la version 125) au lancement, Passevue le dit et propose la page de Microsoft.
+
+## Utiliser
+
+Au premier lancement, choisir le dossier de photos (celui d'une seule collection convient aussi), ou commencer par une carte SD.
+Les miniatures se préparent en tâche de fond, avec le temps restant en bas à gauche ; on peut naviguer et trier tout de suite. La
+page ouverte passe d'abord : la préparation s'arrête le temps de fabriquer les images qu'elle demande.
+
+Photo ouverte, la barre du bas a toujours les mêmes boutons au même endroit : `‹` Rejeter, Favori, Garder, les cinq étoiles `›`. En haut à droite,
+« Voir l'export » ou « Voir le RAW », « Plus » et « Fermer ». Tant qu'aucune photo n'a jamais été triée, une phrase sous la photo dit quoi faire ; elle s'en va après la première.
+
+« Plus », au bout de chaque barre (collection, favoris, sélection, photo ouverte), réunit ce qui sert moins souvent, avec la touche de
+chaque geste ; le clic droit sur la photo ouverte donne le même menu. `?` montre toutes les touches sur une seule feuille, sur toutes les
+pages. Les filtres d'étoiles et d'export se montrent ou se cachent depuis « Plus », et le choix est retenu ; ceux d'étoiles se montrent
+dès la première, ceux d'export sont ouverts d'office pour qui a déjà trié des photos. Cacher un groupe éteint ses filtres.
+
+| Dans une photo ouverte | Touche |
+|---|---|
+| Photo suivante / précédente | `→` `←` |
+| Favori | `F` |
+| Garder / Rejeter / Enlever la marque | `P` `X` `U` |
+| Étoiles, les enlever | `1` à `5`, `0` |
+| Marquer puis passer à la suivante | `Maj`+`P` `Maj`+`X` `Maj`+`U` `Maj`+`F` `Maj`+`0` à `5` |
+| Zoom | molette, double-clic, glisser, `Espace` ou `Z` (sous le pointeur) |
+| Rafale suivante / précédente | `↓` `↑` |
+| Garder cette photo, rejeter le reste de la rafale | `G` |
+| Annuler le dernier geste (dans la grille aussi) | `Ctrl`+`Z` |
+| Avant / après : le RAW d'un export, l'export d'un RAW | `R` |
+| Réglages de prise de vue (vitesse, ouverture, ISO, focale, heure, objectif) | `I` |
+| Diaporama (tout l'écran, photo suivante toutes les 4 s, en boucle) | `D` |
+| Copier la photo, à coller ailleurs | `Ctrl`+`C` |
+| Fermer | `Échap` |
+| Toutes les touches | `?` |
+
+`I` ajoute sous le nom une ligne « 1/1000 s · f/2,8 · ISO 6400 · 85 mm · 22:05:10 · objectif », lue dans le RAW (pour un
+export aussi : celui dont il vient), sinon dans le JPEG ; elle reste ouverte ou fermée d'une fois sur l'autre.
+
+Diaporama : il passe la liste affichée (onglet, filtres ou favoris) sans barre ni flèches, le curseur disparaît après 2 s
+d'immobilité, et chaque photo n'apparaît qu'une fois nette. `←` `→` avancent à la main ; `Échap`, `D`, un clic ou une autre
+touche y mettent fin (la photo reste ouverte, et la touche fait son geste : `P` garde la photo affichée).
+
+Le zoom et sa position restent d'une photo à l'autre (sauf entre une verticale et une horizontale) : on compare les photos
+d'une rafale au même endroit. Quand l'image rangée dans le RAW est réduite, le nom est suivi de « Aperçu 1920 × 1440, la photo fait
+5184 × 3888 » : à 100 %, la netteté ne se juge que sur cet aperçu. Avec le JPEG de l'appareil à côté, c'est lui qui s'affiche.
+
+Dans l'onglet RAW, « exporté » marque un RAW qui a déjà un export, et les filtres « Exportés » et « Sans export »
+apparaissent quand il y a des deux (« Plus » les cache). `R` garde le zoom : si l'export est recadré, les deux images ne se superposent pas.
+
+Rafales, dans l'onglet RAW : au moins trois photos prises à une seconde d'écart au plus (heure lue dans le RAW). Dans la grille,
+un trait sous chacune et leur nombre sur la première ; photo ouverte, « rafale, photo 3 sur 8 ». `G` garde la photo
+affichée et rejette les autres photos de la rafale qui ne sont ni triées ni en favori, puis passe à la rafale suivante. Il ne touche
+que les photos affichées par les filtres en cours. Dans « Gardées », pour une seconde passe, il rejette aussi les autres gardées.
+
+`Ctrl`+`Z` annule le dernier geste en entier (une marque, un `G`, 500 photos rejetées d'un coup), puis celui d'avant, jusqu'à
+l'ouverture de Passevue. Un geste sur plusieurs photos affiche aussi un message avec un bouton « Annuler », pendant 10 secondes ou
+jusqu'au geste suivant. Une photo triée depuis dans une autre fenêtre de Passevue garde ce tri, et des étoiles changées depuis dans Lightroom restent. Il n'y a pas de « Rétablir », et les
+titres, catégories et couvertures ne s'annulent pas. Dans un champ de texte, `Ctrl`+`Z` annule la frappe, comme partout.
+
+Tenir une touche fait défiler avec les flèches ; un geste (`P`, `G`, `F`…) ne se fait qu'une fois par appui.
+`→` sur la dernière photo dit où en est le tri (« Dernière photo : 30 gardées, 12 à trier. »). `T` et `6` à `9`, qui marquent dans
+d'autres logiciels, ne marquent rien : un message rappelle les touches de Passevue.
+
+| Dans la grille | Touche |
+|---|---|
+| Choisir une photo (cadre) | `→` `←` `↓` `↑` |
+| L'ouvrir | `Entrée` ou `Espace` |
+| Aucune photo choisie : ouvrir la première à trier | `Entrée` |
+| Au moins deux photos sélectionnées : ouvrir celles-ci seulement | `Entrée` |
+| Favori, Garder, Rejeter, Enlever la marque | `F` `P` `X` `U` |
+| Étoiles, les enlever | `1` à `5`, `0` |
+
+Les flèches partent de la photo encadrée, ou de celle sous la souris si elle vient de bouger. `Tab` entre dans la grille à la dernière photo
+encadrée, et en sort au `Tab` suivant. Une photo qui quitte le filtre laisse le cadre à la suivante.
+
+Départager quelques photos éloignées dans la grille : les sélectionner, puis `Entrée` (ou « Ouvrir seulement ces photos », dans le
+« Plus » de la barre de sélection et au clic droit). La première s'ouvre, « 1 sur 3 sélectionnées » ; les flèches passent de l'une à
+l'autre au même zoom, et `↑` `↓`, `G` et le diaporama s'en tiennent à elles. À la fermeture, la grille et la sélection sont comme
+avant. `Espace` ouvre la photo encadrée parmi toutes les autres.
+
+Partout : `Ctrl`+`+`, `Ctrl`+`−` et `Ctrl`+molette agrandissent ou réduisent toute la page, `Ctrl`+`0` revient à la taille normale. Cet
+agrandissement n'est pas retenu à la fermeture. `F5` relit le dossier de photos sans rien perdre de la page.
+
+Lecteurs d'écran : chaque photo de la grille dit son nom et son état (« A7V09349, gardée, favori ») ; photo ouverte, chaque
+changement et chaque message sont annoncés. Vérifié par ce que Windows reçoit (UI Automation), **pas en écoutant** le Narrateur ou NVDA. Les
+thèmes de contraste de Windows sont suivis ; vérifié par simulation.
+
+En faisant défiler une collection ou les favoris, la barre d'onglets et de filtres reste en haut, avec le titre et la flèche
+de retour aux collections. La taille des miniatures est retenue à part pour les RAW et pour les autres photos.
+Une collection s'ouvre sur l'onglet choisi la dernière fois (« Photos » ou « RAW »), s'il a des photos.
+
+« Nouvelle collection », sur l'accueil : importer des photos d'une carte SD. La carte branchée s'ouvre d'elle-même (lecteur
+amovible, ou disque avec un dossier `DCIM`) ; « Autre dossier… » sert pour le reste. Les photos sont rangées par jour ; on les coche
+une par une (`Maj`+clic pour une plage, `Espace` au clavier), par jour, ou toutes (`Ctrl`+`A`). « Déjà importée » : même nom et même
+poids quelque part dans le dossier de photos ; « Cocher tout » les laisse de côté. `Échap` revient à l'accueil sans perdre les coches.
+
+- Les fichiers vont dans `<dossier de photos>\<nom>`, ou dans un dossier qui range déjà des collections, avec un sous-dossier vide
+  `export <nom>`. Une photo emporte ses fichiers de même nom (RAW, JPEG, `.xmp`). Les noms et les dates ne changent pas.
+- Rien n'est remplacé. Si une autre photo porte déjà le même nom, la nouvelle devient `nom (2)`, et c'est dit. Un `.xmp` déjà là et
+  différent est laissé comme il est.
+- Chaque copie est relue sur le disque et comparée à l'original avant de prendre son vrai nom. La carte n'est jamais modifiée.
+- Arrêt, carte retirée, disque plein : ce qui est arrivé reste, le reste demeure coché ; recommencer ne copie rien deux fois. Une
+  autre carte mise à la place de la première est refusée, même avec les mêmes noms de fichiers.
+- Un RAW dont l'aperçu ne se lit pas s'importe comme les autres. Les photos d'un format que Passevue ne connaît pas (HEIC…) sont
+  comptées et annoncées, pas importées, sauf à côté d'une photo de même nom.
+
+Où en est le tri : chaque filtre porte le nombre de photos de l'onglet qu'il montre (« Gardées 30 », « À trier 492 »),
+et la carte de l'accueil dit « 534 RAW · 33 photos · 12 gardées » (photos gardées dans les deux onglets).
+
+Marques, dans la grille : cadre jaune pour une photo gardée, barre et image grisée pour une rejetée, cœur jaune
+pour un favori. Photo ouverte, l'état s'écrit en haut (« Gardée » en jaune, « Rejetée » en blanc) et se lit sur les boutons :
+cœur plein, « Garder » en jaune plein, « Rejeter » en clair.
+
+Dans la grille : coche au survol pour sélectionner, `Maj`+clic pour une plage, `Ctrl`+`A` pour tout prendre.
+Le cœur au survol met une photo en favori sans l'ouvrir. `F` `P` `X` `U` marquent aussi depuis la grille : la sélection
+s'il y en a une, sinon la dernière photo désignée : sous la souris dès qu'elle bouge (ou sa molette), encadrée après `Échap`
+depuis une photo ouverte ou un déplacement au clavier. La barre de sélection a les mêmes gestes (un second clic les défait).
+Clic droit sur une miniature : favori, tri, sélection, couverture, explorateur, avec la touche de chaque geste (que l'on peut
+aussi taper menu ouvert). Sur une photo sélectionnée, le menu vise toute la sélection. Clic droit sur une carte de l'accueil :
+« Modifier… » et « Montrer le dossier dans l'explorateur ».
+
+`Ctrl`+`C` (grille : comme `F` et `P` ; photo ouverte : elle-même) met les fichiers dans le
+presse-papiers de Windows, comme l'explorateur : `Ctrl`+`V` les colle dans un dossier, un mail, une conversation. C'est le JPG
+quand la photo en a un (export, sinon celui de l'appareil), sinon son fichier d'origine, et le message dit combien sont des RAW ;
+pour choisir le format, « Copier vers un dossier… ».
+
+« Copier vers un dossier… » (sélection, clic droit, ou « Plus » d'une photo ouverte) et « Copier ces N photos… » (filtre « Gardées », sans rien sélectionner) demandent la version.
+Le dernier choix est proposé d'office : `Entrée` suffit.
+
+- « Pour envoyer : JPEG » : l'export JPG de chaque photo, à défaut PNG ou WebP. Sans export, c'est l'image de l'appareil, sans
+  retouche : le JPEG écrit à côté du RAW, ou celui rangé dedans (sans informations de prise de vue, avec la date du RAW).
+- « Pour retoucher : RAW » : le fichier d'origine, avec son `.xmp` tel quel. Un RAW qui n'en a pas reçoit, à côté de sa copie, un
+  `.xmp` avec 1 étoile s'il est gardé (lui ou, sans marque à lui, son export), 5 s'il est gardé et en favori ; rien s'il est rejeté ou à trier. Un `.xmp` différent déjà
+  présent à l'arrivée n'est pas remplacé, et c'est dit. Rien n'est écrit dans le dossier photo.
+- Les autres formats de la photo, quand elle en a.
+
+Ces `.xmp` suivent la documentation d'Adobe et se relisent dans Passevue ; ils n'ont **pas été vérifiés dans Lightroom**. Importer
+depuis ce dossier de copies, pas depuis une carte. Pour un `dng`, Lightroom peut préférer les notes rangées dans le fichier lui-même.
+
+Pendant la copie, l'avancement s'affiche en bas à gauche ; en cas d'échec, le message reste (clic pour le fermer) et nomme les fichiers.
+Une copie vers le dossier de photos ou l'un de ses sous-dossiers est refusée, même par un chemin réseau.
+Un partage ouvert directement sur un sous-dossier du dossier de photos n'est pas reconnu.
+
+Une photo n'est dite « déjà présente » qu'après comparaison de tout son contenu ; une autre photo du même nom devient `nom (2)`.
+Chaque fichier est écrit sous un nom provisoire (`planche-….copie-en-cours`) et ne prend son vrai nom qu'une fois entier : une
+copie coupée ne laisse pas de photo incomplète qui aurait l'air bonne, et la copie suivante vers ce dossier retire le reste.
+Fermer la fenêtre pendant une copie demande : attendre la fin, ou arrêter et fermer.
+
+Faire choisir quelqu'un loin de l'écran : « Planche-contact… » (dans « Plus », ou `Ctrl`+`P`) met les photos affichées (onglet et
+filtres, ou la sélection) cinq par rangée, entières, avec leur numéro ; dans la boîte d'impression, « Enregistrer au format PDF ».
+Au retour, taper ou coller les numéros choisis dans le champ du haut (« 9349 9351 », `A7V09349, A7V09351`, `#9349/9351` ou `A7V09349.ARW`) : la grille ne
+garde que ces photos, prêtes pour `Ctrl`+`A` puis `F` ou `P`, même avec le curseur encore dans
+le champ. `Entrée` garde les numéros et rend les touches au tri.
+
+Page Favoris : les collections de la plus récente à la plus ancienne, avec un bouton par collection au-dessus de la grille quand il y en
+a plusieurs. Un RAW mis en favori pendant le tri se montre par son export dès qu'il en a un (`R` montre le RAW). Photo ouverte,
+le nom de la collection y mène. Un favori retiré disparaît de la page quand la photo se ferme.
+
+Retrouver une collection, sur l'accueil : taper directement, sans cliquer dans le champ. Chaque mot doit se trouver dans le
+titre, la catégorie, la date (« hand nov », « 13/11/2026 », « 2025 ») ou le chemin du dossier ; les accents ne comptent pas,
+« oe » trouve « œ » et les deux formes d'apostrophe se valent.
+`Entrée` ouvre la première trouvée, `Échap` efface. Quand les collections couvrent plusieurs années, un intertitre les sépare.
+`Ctrl`+`F` met le curseur dans le champ, sur toutes les pages.
+
+Retrouver une sélection dans Lightroom Classic : « Copier les noms », dans le « Plus » de la barre de sélection, met dans le presse-papiers
+les noms des RAW (`A7V09349, A7V09351, …`). Dans Lightroom, Bibliothèque, choisir le dossier ou « Toutes les photos »,
+puis `Ctrl`+`F`, « Nom de fichier », « Contient », et coller : seules ces photos restent affichées.
+
+Couverture d'une collection : sans choix, c'est son premier export horizontal (un RAW seulement s'il n'y a
+aucun export). « Utiliser en couverture », dans le « Plus » d'une photo ouverte ou au clic droit, en choisit une autre. En haut de la collection, faire glisser
+la photo du bandeau pour la recadrer (ou les flèches, quand le bandeau a le focus) : le cadrage est retenu et repris sur l'accueil.
+
+## Langue
+
+Français ou anglais, dans « Réglages », sans relancer. Au premier lancement, celle de Windows : le français s'il est en français, sinon
+l'anglais ; qui se servait déjà de Passevue garde le français. Les touches, les dossiers (`export <nom>`) et le tri sont les mêmes dans les
+deux langues. L'installateur est en français seulement. Les boîtes de fichiers et les messages d'erreur de Windows restent dans
+la sienne.
+
+## Ce qui compte comme une collection
+
+- Un dossier qui contient des photos, avec ou sans RAW. RAW lus : Sony (`arw`), Canon (`cr2 cr3`), Nikon (`nef`), Fujifilm (`raf`),
+  Olympus et OM System (`orf`), Panasonic (`rw2`), Pentax (`pef`), `dng` (drones, téléphones, Leica…). Passevue montre le JPEG
+  que l'appareil a rangé dans le RAW ; il est plus petit que la photo chez Panasonic (1920 points), Olympus (3200), DJI (960),
+  Google (2560) et Fujifilm (4416).
+  Un RAW dont l'aperçu ne se lit pas montre son JPEG de même nom ; à défaut, sa miniature dit « Aperçu illisible ».
+- Les formats que Passevue ne lit pas (`heic heif hif nrw srw`…) sont comptés sur la carte de la collection : « 2 fichiers non lus (HEIC) ».
+- Les dossiers de rangement font partie de la collection du dessus : `raw`, `export`, `export <nom de la collection>`, `JPG`, `PNG`, `HD`,
+  `Web`, `DCIM`, `Capture`, `Output`, un nom de format (`arw`, `cr3`…), les dossiers d'une carte mémoire (`100CANON`, `101MSDCF`).
+- Un RAW et le JPEG que l'appareil a écrit au même instant ne font qu'une photo, dans l'onglet RAW, avec une seule marque : même
+  dossier, même nom, même heure de prise de vue, écrits à une minute près, et aucune trace de retouche dans le JPEG. Dans le doute,
+  ils restent deux photos. Un JPEG trié avant d'être réuni donne ses marques au RAW, et les
+  reprend si ce RAW est supprimé ensuite. Ce JPEG ne compte pas comme un export.
+- Un export (`jpg png tif webp`) est relié à son RAW quand son nom commence par celui du RAW ; les exports de même nom sont une
+  seule photo en plusieurs formats, sauf s'ils viennent de deux dossiers de la carte.
+- Un autre sous-dossier d'images revient à la collection du dessus si la moitié au moins de ses noms viennent des RAW de celle-ci ;
+  sinon, c'est une collection à part. Un sous-dossier qui a ses propres RAW est toujours une collection à part.
+- Les photos posées directement dans le dossier choisi forment une collection qui porte le nom de ce dossier. Quand le dossier choisi
+  ne contient qu'une collection, elle s'ouvre aussitôt.
+- Ne sont pas parcourus : les dossiers cachés, la corbeille, les aperçus de Lightroom (`.lrdata`) et, quand un disque entier est
+  choisi, les dossiers de Windows et des programmes. Un disque entier est long à lire : la lecture ressert quelques minutes au plus.
+- Catégorie = dossier parent. Un dossier de premier niveau qui contient d'autres collections (Spotting et Spotting\Le Mans)
+  se range dans la catégorie de son propre nom. Si le dossier porte une date (`20261113`, `28_04_2026`, `2026-1-5`), elle sert de date à la collection,
+  et le titre est le dossier parent (`Handball\20261113` : « Handball », avec « 13 novembre 2026 » en dessous ; les favoris et
+  la photo ouverte gardent « Handball 13/11/2026 » pour distinguer deux matchs). Sous une année (`2026\2026-06-14`, `2025\12\24` de
+  Lightroom), le titre est la date (« 14 juin 2026 ») et la catégorie l'année. Clic sur le titre, en haut d'une collection, pour la renommer ; « Plus » pour le titre et la catégorie.
+- Les vidéos (`mp4 mov mts`) du dossier et de ses sous-dossiers sont listées dans un onglet « Vidéos » (nom, poids) ;
+  un clic l'ouvre dans le lecteur de Windows. Passevue ne les lit pas et n'en fait pas de miniature. Une vidéo hors de toute
+  collection n'apparaît pas.
+- Dans une collection, les RAW sont rangés par heure de prise de vue (lue dans le fichier), puis par nom : le compteur de l'appareil
+  repart à 0001 après 9999. Un export sans heure prend celle de son RAW ; une photo sans heure
+  du tout, ou à l'heure vide (horloge jamais réglée), va à la fin.
+- « Trier par », dans la barre d'une collection : les plus anciennes d'abord (d'office), les plus récentes d'abord, ou le nombre
+  d'étoiles (à égalité, l'ordre de prise de vue). Le choix vaut pour toutes les collections. Une photo notée pendant que l'on trie
+  par étoiles garde sa place jusqu'à la fermeture de la photo ouverte ou au prochain affichage de la grille. Les favoris ont leur
+  propre choix, d'office par collection. L'accueil, lui, reste rangé de la collection la plus récente à la plus ancienne.
+
+## Étoiles et Lightroom
+
+De 0 à 5 étoiles, comme dans Lightroom : touches `1` à `5`, `0` pour les enlever (avec `Maj` : puis photo suivante), ou un clic
+sur les étoiles de la photo ouverte, de la barre de sélection ou du clic droit ; recliquer la même les enlève. `Ctrl`+`Z` annule.
+Elles ne changent ni « Gardée », ni « Rejetée », ni « Favori », et l'inverse.
+
+Elles sont dans le fichier `.xmp` de même nom, à côté du RAW, le même que celui de Lightroom : il n'y a rien à copier ni à exporter.
+Passevue y change le nombre d'étoiles (`xmp:Rating`) et la date des notes (`xmp:MetadataDate`) ; tout le reste, réglages de
+développement compris, reste à l'octet près, et le RAW n'est pas ouvert. Un RAW sans `.xmp` en reçoit un. Un `.xmp` protégé en
+écriture, illisible, coupé, ou tenu plus d'une seconde par un autre programme n'est pas touché, et Passevue le dit. Une photo rejetée
+dans Bridge (note -1) se montre sans étoile ; annuler les étoiles qu'on lui donne lui rend cette marque.
+
+- Lightroom 10.1 (dossiers du PC, essayé le 22/12/2026) montre les étoiles de Passevue dès la première ouverture d'un dossier. Pour une
+  photo qu'il a déjà affichée, il ne relit pas le `.xmp` tout seul, même en changeant de dossier : panneau Photos, clic droit sur le
+  dossier, « Actualiser le dossier » (ou clic droit sur des photos, « Actualiser »). Trié par notation, il les change alors de place.
+  **Sans cela, retoucher la photo dans Lightroom réécrit ses anciennes étoiles par-dessus celles de Passevue.**
+  Après un redémarrage de Lightroom : pas essayé.
+- Lightroom Classic **n'a pas été essayé**. D'après l'aide d'Adobe, il ne relit un `.xmp` que sur demande : module Bibliothèque,
+  sélectionner les photos, menu Métadonnées, « Lire les métadonnées depuis les fichiers » (noms relevés dans les textes de Classic
+  16.1). Cette lecture remplace **aussi les réglages de développement** du catalogue par ceux du fichier, sans annulation possible,
+  dit Classic en anglais (sa version française dit par erreur le contraire) : une retouche jamais enregistrée en `.xmp` peut être perdue.
+- Passevue montre la marche à suivre à la toute première photo notée : celle du programme ouvert, ou les deux si elle ne sait pas
+  lequel sert. Ensuite, s'il est ouvert, elle le rappelle aux premières étoiles données depuis le dernier retour dans sa fenêtre,
+  avec un bouton « Comment faire ».
+- Dans l'autre sens, une étoile donnée dans Lightroom arrive dans Passevue dès que Lightroom a écrit son `.xmp`, en trois
+  secondes environ si la fenêtre est visible, même photo ouverte, ou en y revenant. Classic ne l'écrit de lui-même que si l'option « Écrire
+  automatiquement les modifications dans les fichiers sidecar (XMP/ACR) » est cochée.
+- Un export a les étoiles de son RAW, et lui en donner en donne au RAW. Une photo sans RAW garde les siennes dans Passevue seulement :
+  les écrire voudrait dire modifier l'image. Pour un `dng`, Lightroom range les siennes dans le fichier lui-même : elles ne suivent pas.
+
+Passevue lit dans le même fichier :
+
+- les étoiles, affichées en haut à droite de la miniature et dans la barre de la photo ouverte ;
+- le fait que la photo a des réglages de développement (`crs:HasSettings`), montré par le badge « ± ».
+
+Un export reprend les notes du RAW dont il vient. Dans une collection, le groupe « Étoiles » de la barre d'outils filtre
+par nombre d'étoiles minimal et par photos retouchées ; il n'apparaît que si l'onglet en contient, et « Plus » le cache.
+Les drapeaux et les couleurs de Lightroom ne sont pas lus. 
+Passevue peut rester ouverte pendant un export Lightroom : en revenant dans sa fenêtre, elle relit le dossier et, s'il a
+changé (photos ajoutées, retirées, renommées ou ré-exportées), réaffiche la page en gardant l'onglet, les filtres et le défilement. Elle ne le fait
+pas pendant qu'une photo est ouverte ou qu'une sélection est en cours : changer de page suffit alors. Une marque posée sur
+une photo qui n'est plus à sa place (renommée, déplacée, supprimée) est refusée avec un message, et la page se met à jour.
+
+## Où sont les données
+
+`%LOCALAPPDATA%\fr.planche.galerie\` : `state.json` (dossier choisi, favoris, tri, titres) et `cache\` (miniatures).
+`window-state.json` retient l'écran, la taille et l'agrandissement de la fenêtre (elle s'ouvre agrandie au premier lancement,
+ou si elle dépassait de l'écran) ; le supprimer est sans risque. Le module qui l'écrit crée aussi un dossier vide
+`%APPDATA%\fr.planche.galerie\`.
+Supprimer `cache\` est sans risque, il se reconstruit ; « Réglages » en donne le poids et le vide. Il se remplit de nouveau à l'affichage,
+puis en entier au lancement suivant. À la fin de la préparation de fond, Passevue y retire les images
+des photos ré-exportées, renommées ou supprimées ; changer de dossier de photos retire donc aussi celles de l'ancien. Favoris et tri sont rangés par chemin relatif, avec l'empreinte
+du fichier (nom, poids, date) : un dossier renommé ou déplacé dans l'explorateur les retrouve à la relecture suivante, même
+si un autre dossier a pris son ancien nom. Des RAW renumérotés dans leur dossier (`Mariage-001`, `-002`…) gardent chacun
+la leur. Un export refait garde sa marque, même si l'ancienne version est rangée ailleurs. Ils ne suivent pas une copie qui change la date des fichiers, ni un dossier dont une copie identique reste dans la
+photothèque. Une photo importée ne reçoit pas les marques d'une ancienne du même nom. Limite : copiée par l'explorateur dans
+le même dossier, une carte resservie avec les mêmes numéros montre les marques des anciennes photos, si elles ne sont plus nulle part.
+Le titre, la catégorie et la couverture choisis dans Passevue suivent aussi le dossier renommé ou déplacé, reconnu à ses photos. Dans le
+doute (deux copies du dossier, photos réparties ou versées dans un dossier plus grand), ils restent liés à l'ancien nom.
+
+Changer de dossier de photos n'efface rien : le tri et les titres de l'ancien sont gardés à part, et reviennent avec lui ; une photo
+copiée dans les deux dossiers reprend sa marque dans le nouveau, puis chaque dossier a la sienne. Choisir un
+sous-dossier, le dossier du dessus, ou la même photothèque sur un disque qui a changé de lettre garde le tri.
+
+Si le dossier de photos n'est pas joignable (disque débranché, lecteur réseau endormi), l'accueil le nomme et propose « Réessayer » :
+rien n'est oublié. Une lecture du dossier qui dépasse 300 ms affiche « Lecture du dossier… » en bas à droite.
+
+Disque plein : si les miniatures ne peuvent plus être enregistrées, un message le dit une fois et la préparation s'arrête. Les photos
+s'affichent quand même, plus lentement. La préparation reprend au lancement suivant.
+
+Photos « en ligne seulement » (OneDrive, ou un service qui pose les mêmes attributs Windows : `OFFLINE`, `RECALL_ON_OPEN`,
+`RECALL_ON_DATA_ACCESS`) : la carte de la collection en donne le nombre. Les ouvrir les télécharge : la préparation, l'accueil et la liste
+d'une collection ne les ouvrent donc pas (sauf la couverture, quand toute la collection est en ligne), et chacune se télécharge quand sa
+vignette s'affiche. D'ici là, elle est rangée en 3:2, par nom, sans ses notes Lightroom ; rouvrir la collection ensuite les donne.
+Essayé avec l'attribut `OFFLINE` posé à la main, pas sur un vrai OneDrive.
+
+Deux fenêtres de Passevue peuvent tourner en même temps : chacune repart du fichier avant d'écrire,
+et `state.lock`, vide, les fait passer l'une après l'autre.
+`state.bak.json` est la copie du dernier lancement, et `copies\` en garde une par jour d'utilisation, les dix dernières. Si
+`state.json` est abîmé (il est alors rangé sous `state.bad.json`, sans remplacer un précédent) ou a disparu, Passevue repart d'elle-même de la dernière copie et
+le dit. « Réglages », en haut à droite, enregistre une copie du tri où l'on veut (favoris, marques, titres, couvertures, pas les photos) et reprend
+une copie, celles de `copies\` aussi. Avant une reprise, le tri actuel est rangé dans `copies\avant reprise <date>.json`, qui ne s'efface pas
+tout seul. Un fichier qui n'est pas une copie du tri est refusé, et rien ne change. Une copie d'une autre version, plus ancienne ou plus
+récente, convient. Le dossier de photos ouvert reste le même : une copie venue d'un autre PC y retrouve ses photos si elles y sont
+rangées de la même façon ; s'il n'y en a pas d'ouvert, c'est celui de la copie. Pour repartir vraiment
+de zéro : retirer aussi `state.bak.json` et `copies\`.
+Les champs ajoutés à `state.json` par une version plus récente sont gardés. Le numéro de version est écrit dans « Réglages ».
+
+## Modifier et recompiler
+
+Rust + Tauri 2 (`src/`), interface en HTML/CSS/JS sans outil de build (`ui/`), embarquée dans l'exe.
+
+```powershell
+cargo test
+cargo build --release   # → target\release\planche.exe
+```
+
+Installateur à envoyer (un seul fichier, avec `cargo install tauri-cli --locked` une fois pour toutes) :
+`node installateur/construire.mjs`. Ce script retire de l'exe le nom du compte Windows ; `cargo tauri build` seul l'y laisserait.
+`installateur/` contient aussi les textes de l'installateur et les règles qui protègent le tri. Avant un envoi, augmenter `version` dans
+`Cargo.toml` et `tauri.conf.json`. L'identifiant `fr.planche.galerie` ne change jamais : le dossier du tri en vient.
+Essai complet (installer, mettre à jour, remplacer Planche, retirer) sur une variante qui ne touche pas à la vraie Planche : `essais/installateur.ps1`.
+
+Essai de l'interface dans la vraie application, sur une petite photothèque fabriquée et des données à part (Node, rien à
+installer, moins d'une minute), à relancer avant chaque livraison : `node essais/scenario.mjs`.
+`$env:LANGUE = "en"` le joue en anglais, où aucun mot français ne doit paraître à l'écran.
+Un autre essai tourne déjà sur ce PC : `PLANCHE_PORT=9710`, sinon l'un piloterait la fenêtre de l'autre.
+
+Textes : le français s'écrit dans le code, précédé de `tr`, et l'anglais dans `ui/langue.js`, sous la même phrase. Un oubli s'affiche en
+français ; `node essais/textes.mjs`, que le scénario lance aussi, nomme les phrases sans traduction et celles qui ne servent plus.
+
+Tests sur une vraie photothèque : `$env:GALERIE_TEST_ROOT = "C:\chemin"; cargo test -- --ignored`.
+Essayer sans toucher aux vraies données : définir `GALERIE_DATA` sur un dossier vide avant de lancer l'exe.
+`GALERIE_CARTE=K` limite la recherche de cartes à ce lecteur (`subst K: dossier` en fait un d'un dossier).

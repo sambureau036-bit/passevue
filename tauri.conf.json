@@ -1,0 +1,37 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Passevue",
+  "version": "0.2.0",
+  "identifier": "fr.planche.galerie",
+  "build": { "frontendDist": "./ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      { "title": "Passevue", "width": 1400, "height": 900, "minWidth": 720, "minHeight": 480, "visible": false, "zoomHotkeysEnabled": true }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' http://img.localhost data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'",
+      "dangerousDisableAssetCspModification": ["style-src"]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico"],
+    "publisher": "Sam Bureau Photo",
+    "copyright": "© 2026 Sam Bureau Photo",
+    "windows": {
+      "allowDowngrades": false,
+      "minimumWebview2Version": "125.0.0.0",
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "sidebarImage": "installateur/cote.bmp",
+        "languages": ["English", "French"],
+        "customLanguageFiles": { "English": "installateur/anglais.nsh", "French": "installateur/francais.nsh" },
+        "installerHooks": "installateur/regles.nsh"
+      }
+    }
+  }
+}

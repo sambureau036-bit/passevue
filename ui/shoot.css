@@ -1,0 +1,382 @@
+/* Shooting : la couverture en panneau, la barre du haut posée dessus */
+.hero { position: relative; height: min(60vh, 680px); margin: 8px 8px 0; background: var(--well) center / cover; border-radius: var(--r-cover); overflow: hidden; }
+/* portable, ou grand écran agrandi à 150 % : la place va aux photos */
+@media (max-height: 799px) { .hero { height: 40vh; } }
+/* le cadrage (object-position) est posé par app.js : on le règle en faisant glisser la photo */
+.hero img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 35%; }
+.hero[tabindex] { cursor: grab; }
+.hero.framing { cursor: grabbing; }
+/* l'anneau de focus est porté par un calque au-dessus de la photo ; blanc et noir, il se voit sur toutes */
+.hero:focus-visible { outline: 0; }
+.hero:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 3px #fff, inset 0 0 0 5px rgb(0 0 0 / .6);
+  pointer-events: none;
+}
+/* le voile suit la hauteur du titre : lisible sur une photo blanche, même sur deux lignes */
+.heroText {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 120px 210px 28px 32px; /* à droite, la place de l'indication */
+  color: #fff;
+  background: linear-gradient(transparent, rgb(0 0 0 / .16) 45px, rgb(0 0 0 / .46) 120px, rgb(0 0 0 / .7));
+}
+.heroText h1 { font-size: clamp(40px, 5.6vw, 92px); line-height: 1; letter-spacing: -.035em; text-wrap: balance; }
+.heroText p { margin: 10px 0 0; font-size: 18px; }
+/* le titre se renomme d'un clic : curseur texte et trait jaune au survol */
+.heroText .rename { padding: 0; background: none; border: 0; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; cursor: text; }
+.heroText .rename:hover, .heroText .rename:focus-visible {
+  text-decoration: underline max(3px, .04em) var(--mark);
+  text-underline-offset: .12em;
+}
+.heroText .rename:focus-visible { outline-color: #fff; }
+.hero .hint {
+  position: absolute;
+  z-index: 1;
+  right: 22px;
+  bottom: 28px;
+  width: min-content;
+  min-width: 152px;
+  padding: 7px 14px;
+  color: #fff;
+  background: rgb(0 0 0 / .6);
+  border-radius: 16px;
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: center;
+  opacity: 0;
+  transition: opacity .15s;
+  pointer-events: none;
+}
+.hero:hover .hint, .hero:focus-visible .hint { opacity: 1; }
+.hero.framing .hint { opacity: 0; }
+
+.toShoot { color: inherit; text-decoration: underline 1px; text-underline-offset: 3px; }
+.toShoot:hover { text-decoration-thickness: 2px; }
+
+/* Barre d'outils : une capsule centrée, collée en haut au défilement. Trop étroite pour une ligne, elle en prend deux :
+   le rayon (bouton de 38 + retrait) va à la capsule comme au panneau. */
+.tools {
+  position: sticky;
+  top: 12px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px 14px;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  margin: 14px auto 0;
+  padding: 6px;
+  border-radius: 25px;
+}
+.stuckMark { height: 1px; margin-bottom: -1px; }
+/* collée en haut : retour et titre apparaissent à gauche (voir watchStuck) ; repliés, ils ne prennent aucune place */
+.crumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: content-box;
+  width: 0;
+  height: 38px;
+  margin-right: -14px; /* annule l'écart de la barre tant qu'il est replié */
+  overflow: hidden;
+  opacity: 0;
+  visibility: hidden;
+  color: inherit;
+  border-radius: 19px;
+  text-decoration: none;
+  white-space: nowrap;
+  font: 650 15px/1 var(--display);
+  interpolate-size: allow-keywords;
+  transition: width .16s var(--ease), opacity .16s, visibility .16s;
+}
+.crumb b { overflow: hidden; text-overflow: ellipsis; font-weight: inherit; line-height: 38px; }
+.crumb:hover { background: var(--press); }
+.tools.stuck .crumb { width: auto; max-width: min(260px, 24vw); margin-right: 0; padding: 0 14px; opacity: 1; visibility: visible; }
+
+/* page Favoris vide : rien à agrandir, à imprimer ni à chercher */
+body:has(.noFavs) :is(.tools, #q), body:has(.videosTab) #q { display: none; }
+.noFavs { width: 100%; margin: -60px 0 0; text-align: center; }
+.tabs, .filters, .expFilter, .lrFilter { display: flex; align-items: center; gap: 2px; }
+.tools button { height: 38px; padding: 0 13px; background: none; border: 0; border-radius: 19px; font-weight: 500; white-space: nowrap; }
+.tools button:hover, .tools button[aria-pressed="true"] { background: var(--press); }
+/* onglets : un sélecteur segmenté, le choix en plein */
+.tabs { padding: 3px; background: var(--press); border-radius: 19px; }
+.tabs button { height: 32px; padding: 0 15px; border-radius: 16px; font-weight: 600; }
+.tabs button span { margin-left: 2px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.tools .slides button[aria-pressed="true"] { background: none; }
+.tabs button { transition: color .2s; }
+.tools .tabs button[aria-pressed="true"] { color: #fff; }
+.filters .n { display: inline-block; vertical-align: top; margin-left: 6px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.filters .n:is([data-wide=""], :empty:not([data-wide])) { display: none; }
+/* la place du plus long des deux onglets, sans se voir (voir lists) */
+.filters .n::before { content: "\200b"; } /* vide, il reste sur la ligne */
+.filters .n::after { content: attr(data-wide); display: block; height: 0; overflow: hidden; visibility: hidden; }
+.tools [inert] { opacity: .38; }
+/* filtres tirés de Lightroom : cinq étoiles (« au moins ») et les photos développées */
+.lrFilter { gap: 0; }
+.lrFilter > span { margin-right: 6px; }
+.tools .lrFilter [data-stars] { padding: 0 1.5px; background: none; color: transparent; font-size: 19px; line-height: 1; -webkit-text-stroke: 1px var(--ink); }
+.tools .lrFilter [data-stars]:is(:hover, .on) { color: var(--ink); }
+.lrFilter [data-dev] { margin-left: 6px; }
+
+/* taille des vignettes : une pastille sur un rail */
+.size { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 16px 0 6px; }
+.size input { width: 116px; height: 38px; margin: 0; background: none; appearance: none; cursor: pointer; }
+.size input::-webkit-slider-runnable-track {
+  height: 6px;
+  /* --at : la place de la pastille, de 0 à 1 (voir paintSize) */
+  background: linear-gradient(90deg, var(--accent-line) calc(14px + var(--at, 0) * (100% - 28px)), color-mix(in srgb, var(--ink) 34%, transparent) 0);
+  border-radius: 3px;
+}
+.size input::-webkit-slider-thumb {
+  width: 28px;
+  height: 20px;
+  margin-top: -7px;
+  appearance: none;
+  background: #fff;
+  border: 1px solid rgb(0 0 0 / .12);
+  border-radius: 10px;
+  box-shadow: 0 1px 5px rgb(0 0 0 / .35);
+  transition: height .2s var(--ease), margin .2s var(--ease), background .2s, box-shadow .2s;
+}
+/* tenue, la pastille devient une goutte de verre */
+.size input:active::-webkit-slider-thumb {
+  height: 28px;
+  margin-top: -11px;
+  background: rgb(255 255 255 / .42);
+  border-color: rgb(255 255 255 / .7);
+  border-radius: 14px;
+  box-shadow: inset 0 1.5px 1px #fff, inset 0 -1px 1px rgb(255 255 255 / .8), 0 4px 13px rgb(0 0 0 / .32);
+}
+.size input:focus-visible { outline: 0; }
+.size input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+/* Tout ne tient plus sur une ligne : deux lignes nettes, onglets, étoiles et taille puis les filtres.
+   Le seuil dépend de ce que la barre contient (les filtres Lightroom et « exportés » ne sont pas de toutes les collections). */
+@media (max-width: 1850px) { .tools:has(.lrFilter:not([hidden])):has(.expFilter:not([hidden])) { --lines: 2; flex-wrap: wrap; max-width: min(1120px, 100% - 32px); } }
+@media (max-width: 1440px) { .tools:has(:is(.lrFilter, .expFilter):not([hidden])) { --lines: 2; flex-wrap: wrap; max-width: min(1120px, 100% - 32px); } }
+@media (max-width: 1300px) { .tools:has(.filters) { --lines: 2; flex-wrap: wrap; } }
+@container style(--lines: 2) {
+  .tools::before { content: ""; order: 3; flex-basis: 100%; }
+  .lrFilter { order: 1; }
+  .size, .sort { order: 2; }
+  .filters, .expFilter, .tools .plus { order: 3; }
+  .tools.stuck .crumb { max-width: 148px; } /* un titre long ferait une troisième ligne */
+}
+/* sur une ligne, c'est le titre qui cède la place ; et, vers 1366, les mots « Lightroom » et « Taille » */
+@container not style(--lines: 2) {
+  .tools > * { flex-shrink: 0; }
+  .tools > .crumb { flex-shrink: 1; min-width: 0; }
+}
+@media (max-width: 1560px) {
+  @container not style(--lines: 2) {
+    .tools:has(:is(.lrFilter, .expFilter):not([hidden])) :is(.lrFilter > span, .size span) { display: none; }
+  }
+}
+/* fenêtre étroite : plus serré, sans les mots « Lightroom » et « Taille » (infobulle et nom pour les lecteurs d'écran restent) */
+@media (max-width: 1000px) {
+  .tools { column-gap: 8px; padding: 5px; }
+  .tools .crumb { height: 34px; margin-right: -8px; }
+  .tools.stuck .crumb { max-width: 120px; margin-right: 0; padding: 0 10px; }
+  .crumb b { line-height: 34px; }
+  .tools button { height: 34px; padding: 0 10px; }
+  .tabs { padding: 2px; }
+  .tabs button { height: 30px; padding: 0 12px; }
+  .lrFilter > span, .size span { display: none; }
+  .lrFilter [data-dev] { margin-left: 2px; }
+  .size { height: 34px; padding: 0 8px; }
+  .size input { width: 96px; height: 34px; }
+}
+@media (max-width: 800px) {
+  .tools.stuck .crumb { max-width: 84px; }
+  .tabs button { padding: 0 9px; }
+  .tools .lrFilter [data-stars] { padding: 0; }
+  .size input { width: 80px; }
+}
+
+/* onglet Vidéos : une liste ; filtres et taille s'éteignent (voir drawVideos) */
+.videos { display: grid; gap: 6px; width: min(760px, 100%); margin: 0 auto; padding: 0; list-style: none; }
+.videos button {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 16px;
+  width: 100%;
+  padding: 13px 20px;
+  background: var(--well);
+  border: 0;
+  border-radius: 16px;
+  text-align: left;
+}
+.videos button:hover { background: var(--line); }
+.videos b { font-weight: 550; }
+.videos span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.videos small { grid-column: 1 / -1; color: var(--muted); }
+.videos small:empty { display: none; }
+
+/* Grille justifiée : largeurs et hauteurs posées par app.js, proportions exactes.
+   C'est l'image qui est arrondie, pas la vignette : le trait des rafales et l'anneau de focus passent autour d'elle. */
+.gridWrap { position: relative; padding: 14px 16px 150px; }
+/* changement d'onglet : une vue sort, la suivante entre (voir pass) */
+.gridWrap.passing { overflow-x: clip; }
+.leaving { position: absolute; inset: 0; pointer-events: none; }
+body[data-view="favs"] .gridWrap { padding-inline: var(--pad); } /* sous le titre de la page */
+.grid { display: flex; flex-wrap: wrap; gap: var(--gap); }
+.grid .empty { width: 100%; padding: 90px 16px; text-align: center; }
+.tile {
+  position: relative;
+  flex: none;
+  margin: 0;
+  background: var(--well);
+  border-radius: var(--r-tile);
+  cursor: zoom-in;
+  container-type: inline-size; /* petite vignette : voir la fin de cette partie */
+  scroll-margin: 74px 0 24px; /* pas sous la barre d'outils collée */
+  /* hors de l'écran, une vignette n'est ni rangée ni dessinée ; la marge laisse passer le trait des rafales et l'anneau de focus */
+  content-visibility: auto;
+  overflow-clip-margin: 16px;
+}
+.tile img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.tile:focus-visible { outline: 3px solid var(--ink); outline-offset: 1px; }
+.tile.rej img { opacity: .32; filter: grayscale(1); }
+.selecting .tile { cursor: default; }
+/* rafale : un trait sous ses vues, dans l'écart de la grille, continu de l'une à l'autre ; le nombre de vues sur la première */
+.tile.burst::after { content: ""; position: absolute; left: 0; right: calc(-1 * var(--gap) - 1px); bottom: -4px; height: 2px; background: var(--muted); pointer-events: none; }
+.tile.burstStart::after { left: 8px; }
+.tile.burstEnd::after { right: 8px; }
+
+/* ce qui s'écrit sur une photo : blanc sur une pastille assez sombre pour une photo blanche */
+.burstN, .tile figcaption, .marks .exp, .marks .lr {
+  padding: 0 8px;
+  background: rgb(0 0 0 / .6);
+  border-radius: 10px;
+  color: #fff;
+  font: 600 12px/20px var(--text);
+  white-space: nowrap;
+}
+.burstN { position: absolute; left: 7px; bottom: 7px; font-variant-numeric: tabular-nums; }
+.tile:hover .burstN { opacity: 0; } /* le nom du fichier prend sa place */
+/* nom du fichier au survol */
+.tile figcaption {
+  position: absolute;
+  left: 7px;
+  bottom: 7px;
+  max-width: calc(100% - 52px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+  opacity: 0;
+}
+.tile:hover figcaption, .tile.unreadable figcaption { opacity: 1; }
+/* cœur cliquable au survol, posé exactement sur la marque de favori : mettre en favori sans ouvrir la photo */
+.favBtn { position: absolute; right: 4px; bottom: 4px; width: 38px; height: 38px; padding: 7px; background: none; border: 0; border-radius: 50%; opacity: 0; z-index: 1; }
+.favBtn svg { display: block; width: 100%; height: 100%; fill: rgb(0 0 0 / .3); stroke: #fff; stroke-width: 2; filter: drop-shadow(0 0 1.5px rgb(0 0 0 / .8)); }
+.favBtn:hover svg { fill: rgb(255 255 255 / .45); }
+.favBtn[aria-pressed="true"] svg { fill: var(--mark); stroke: rgb(0 0 0 / .5); stroke-width: 1; }
+.tile:hover .favBtn, .favBtn:focus-visible { opacity: 1; }
+
+.marks { pointer-events: none; }
+.marks .heart { position: absolute; right: 11px; bottom: 11px; width: 24px; height: 24px; fill: var(--mark); stroke: rgb(0 0 0 / .5); stroke-width: 1; }
+/* en haut à droite, à côté de la case à cocher : RAW déjà exporté, puis ce que Lightroom dit de la photo */
+.marks .corner { position: absolute; top: 9px; right: 9px; left: 42px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.marks :is(.exp, .lr) { pointer-events: auto; font-style: normal; } /* leur infobulle */
+.lr { display: inline-flex; align-items: center; gap: 5px; letter-spacing: 1px; }
+.lr i { font-style: normal; letter-spacing: 0; }
+/* gardée : cadre jaune ; le filet sombre le détache d'une photo claire */
+.marks .pencil { position: absolute; inset: 0; border: 4px solid var(--mark); border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .45); }
+.marks { border-radius: inherit; }
+/* rejetée : en retrait (l'image est déjà grisée), lisible dans les deux thèmes */
+.marks .slash { position: absolute; inset: 0; width: 100%; height: 100%; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; opacity: .6; }
+.marks .slash path { vector-effect: non-scaling-stroke; }
+/* sélection : double cadre encre et papier, visible sur toute photo ; celui d'une photo gardée passe à l'intérieur */
+.tile.sel .marks::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 4px var(--ink), inset 0 0 0 6px var(--paper);
+}
+.tile.sel .pencil { inset: 6px; border-radius: 4px; }
+.tile.sel:has(.pencil) :is(.heart, .favBtn) { translate: -5px -5px; }
+.tile.sel:has(.pencil) .corner { translate: -5px 5px; }
+.tile.sel:has(.pencil) :is(.burstN, figcaption) { translate: 5px -5px; }
+
+.check { position: absolute; top: 9px; left: 9px; width: 26px; height: 26px; padding: 0; border: 2px solid #fff; border-radius: 50%; background: rgb(0 0 0 / .45); opacity: 0; z-index: 1; }
+.tile:hover .check, .check:focus-visible, .selecting .check { opacity: 1; }
+.tile.sel .check { background: var(--ink); border-color: var(--paper); }
+.tile.sel .check::after {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  background: var(--paper);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* Petite vignette (portrait en taille 120 : 65 à 80 px de large) : badges en abrégé, l'un sous l'autre ;
+   le nom, sur toute la largeur, au-dessus du cœur */
+@container (width < 150px) {
+  .check { top: 6px; left: 6px; width: 22px; height: 22px; }
+  .check::before { content: ""; position: absolute; inset: -4px; } /* 26 px à viser, comme sur les grandes */
+  .marks .corner { top: 6px; right: 6px; left: auto; flex-direction: column; align-items: flex-end; gap: 2px; }
+  .burstN, .tile figcaption, .marks .exp, .marks .lr { padding: 0 5px; font-size: 11px; line-height: 15px; }
+  .marks .exp, .marks .lr { font-size: 0; }
+  .marks .exp { line-height: 0; }
+  .marks .exp::after { content: "↗"; display: block; font-size: 11px; line-height: 15px; }
+  .marks .lr { gap: 2px; letter-spacing: 0; }
+  .marks .lr i, .marks .lr[data-n]::after { font-size: 11px; }
+  .marks .lr[data-n]::after { content: attr(data-n) "★"; }
+  .marks .heart { right: 7px; bottom: 7px; width: 18px; height: 18px; }
+  .favBtn { right: 2px; bottom: 2px; width: 28px; height: 28px; padding: 5px; }
+  .burstN { left: 6px; bottom: 6px; }
+  .tile figcaption { left: 4px; bottom: 30px; max-width: calc(100% - 8px); padding: 0 4px; font-size: 10px; line-height: 14px; }
+}
+
+/* Barre de sélection, et celle de l'import */
+:is(#selbar, #impbar) {
+  position: fixed;
+  z-index: 10;
+  /* centrée sans translate : sa largeur disponible reste celle de la fenêtre, pas la moitié */
+  left: 0;
+  right: 0;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  margin-inline: auto;
+  bottom: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 26px;
+  white-space: nowrap;
+}
+:is(#selCount, #impCount) { min-width: 168px; margin: 0 8px 0 16px; font-weight: 550; font-variant-numeric: tabular-nums; } /* de 1 à 999 photos, la barre garde sa largeur */
+:is(#selbar, #lbDock) .sep { width: 1px; height: 24px; margin: 0 6px; background: color-mix(in srgb, var(--ink) 28%, transparent); }
+:is(#selbar, #impbar) button { height: 40px; padding: 0 14px; background: none; border: 0; border-radius: 20px; font-weight: 500; }
+:is(#selbar, #impbar) button:hover { background: var(--press); }
+#selbar button:disabled { opacity: .5; cursor: default; background: none; }
+/* filtre « Gardées » : le bouton qui les copie, à la place de la barre de sélection quand rien n'est coché. Dans la barre d'outils,
+   il la faisait changer de taille à chaque clic sur « Gardées ». */
+#copyKept { position: fixed; bottom: 16px; left: 50%; z-index: 8; height: 48px; padding: 0 26px; border-radius: 24px; translate: -50%; box-shadow: 0 8px 26px rgb(0 0 0 / .32); white-space: nowrap; }
+body:has(#selbar:not([hidden])) #copyKept { display: none; }
+/* Étoiles à cliquer (photo ouverte, sélection, menu) : au survol, elles montrent ce que donnerait le clic */
+.stars { display: flex; align-items: center; }
+.stars button:is(button, #lbDock *, #selbar *, #ctx *) {
+  flex: none;
+  justify-content: center;
+  width: 30px;
+  padding: 0;
+  background: none;
+  color: transparent;
+  font-size: 21px;
+  line-height: 1;
+  -webkit-text-stroke: 1px var(--ink);
+}
+.stars:not(:has(:hover)) .on, .stars button:is(:hover, :has(~ :hover)) { color: var(--ink) !important; }
+/* fenêtre étroite : le tri sur une ligne, le reste sur la suivante */
+@media (max-width: 1140px) { #selbar .sep { flex-basis: 100%; height: 0; margin: 0; } }

@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Passevue</title>
+  <link rel="preload" href="polices/figtree.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="home.css">
+  <link rel="stylesheet" href="shoot.css">
+  <link rel="stylesheet" href="overlay.css">
+  <link rel="stylesheet" href="import.css">
+  <!-- thème posé avant le premier rendu (sinon : un instant en clair avant de passer en sombre) -->
+  <script>document.documentElement.dataset.theme = localStorage.theme || '';</script>
+</head>
+<body data-view="home">
+  <!-- icônes : <svg class="ic"><use href="#i-plus"/></svg> -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+    <symbol id="i-reglages" viewBox="0 0 24 24"><path d="M4 7h8.8M17.2 7H20M4 17h2.8M11.2 17H20"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></symbol>
+  </svg>
+  <header class="bar">
+    <div class="capsule glass">
+      <a class="brand" href="#/"><img src="logo.svg" alt="" width="28" height="28">Passevue</a>
+      <nav class="places" aria-label="Pages">
+        <a href="#/" data-place="home">Collections</a>
+        <a href="#/favoris" data-place="favs">Favoris</a>
+      </nav>
+    </div>
+    <span class="spacer"></span>
+    <input id="q" class="glass" type="search" placeholder="Rechercher une collection" aria-label="Rechercher une collection">
+    <!-- accueil seulement -->
+    <a class="btn primary" id="newBtn" href="#/importer" title="Importer des photos depuis une carte SD dans un nouveau dossier"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span>Nouvelle collection</span></a>
+    <div class="capsule glass">
+      <button class="btn" id="setBtn" aria-label="Réglages" title="Réglages"><svg class="ic" aria-hidden="true"><use href="#i-reglages"/></svg></button>
+    </div>
+  </header>
+
+  <div id="view"></div>
+
+  <div id="selbar" class="glass" hidden>
+    <span id="selCount"></span>
+    <button id="selRej" title="Rejeter (X) : une simple marque, le fichier n'est pas supprimé">Rejeter</button>
+    <button id="selFav" title="Favori (F)">Favori</button>
+    <button id="selKeep" title="Garder (P)">Garder</button>
+    <span id="selStars" class="stars" role="group" aria-label="Étoiles"></span>
+    <span class="sep" aria-hidden="true"></span>
+    <button id="selCopy" title="Ou Ctrl+C : les photos dans le presse-papiers, à coller ailleurs avec Ctrl+V">Copier vers un dossier…</button>
+    <button id="selMore" class="plus" popovertarget="ctx" aria-haspopup="menu">Plus</button>
+    <button id="selAll" title="Ctrl+A">Tout sélectionner</button>
+    <button id="selNone" title="Échap">Désélectionner</button>
+  </div>
+
+  <p id="pill" class="glass" hidden></p>
+  <p id="busy" class="glass" hidden>Lecture du dossier…</p>
+  <p id="toast" class="glass" hidden></p>
+  <!-- pour les lecteurs d'écran, toujours là : Windows n'annonce pas un message qui était caché. L'un dit où l'on en est, l'autre les messages -->
+  <p id="said" class="unseen" role="status"></p>
+  <p id="saidToast" class="unseen" role="status"></p>
+  <menu id="ctx" class="glass" popover role="menu" aria-label="Actions"></menu>
+
+  <div id="lb" role="dialog" aria-label="Photo ouverte" tabindex="-1" hidden>
+    <div class="lbBar">
+      <p id="lbName" class="glass" title="I : vitesse, ouverture, ISO, focale"></p>
+      <div id="lbSide" class="glass">
+        <button id="lbAlt" aria-pressed="false" hidden title="La même photo avant ou après retouche, au même zoom (R)">Voir le RAW <kbd>R</kbd></button>
+        <button id="lbMore" class="plus" popovertarget="ctx" aria-haspopup="menu" title="Ou clic droit sur la photo">Plus</button>
+        <button id="lbClose" title="Fermer (Échap)">Fermer <kbd>Échap</kbd></button>
+      </div>
+      <p id="lbHelp" role="status" hidden></p>
+      <!-- toujours les mêmes boutons, à la même place d'une photo à l'autre -->
+      <div id="lbDock" class="glass">
+        <button data-step="-1" aria-label="Photo précédente" title="Photo précédente (←)"><svg class="ic" aria-hidden="true"><use href="#i-prev"/></svg></button>
+        <span class="sep" aria-hidden="true"></span>
+        <button id="lbRej" aria-pressed="false" title="Une simple marque, le fichier n'est pas supprimé. Maj+X : rejeter, puis photo suivante. U enlève la marque">Rejeter <kbd>X</kbd></button>
+        <button id="lbFav" aria-pressed="false" title="Maj+F : favori, puis photo suivante">Favori <kbd>F</kbd></button>
+        <button id="lbKeep" aria-pressed="false" title="Maj+P : garder, puis photo suivante. U enlève la marque">Garder <kbd>P</kbd></button>
+        <span class="sep" aria-hidden="true"></span>
+        <span id="lbStars" class="stars" role="group" aria-label="Étoiles"></span>
+        <span class="sep" aria-hidden="true"></span>
+        <button data-step="1" aria-label="Photo suivante" title="Photo suivante (→)"><svg class="ic" aria-hidden="true"><use href="#i-next"/></svg></button>
+      </div>
+    </div>
+    <div class="stage" id="stage">
+      <img id="lbImg" alt="" draggable="false">
+      <!-- les mêmes flèches au bord de la photo, pour la souris seulement : Tab et les lecteurs d'écran ont celles de la barre -->
+      <button class="nav prev" data-step="-1" tabindex="-1" aria-hidden="true"><span class="glass"><svg class="ic"><use href="#i-prev"/></svg></span></button>
+      <button class="nav next" data-step="1" tabindex="-1" aria-hidden="true"><span class="glass"><svg class="ic"><use href="#i-next"/></svg></span></button>
+    </div>
+  </div>
+
+  <dialog id="editDlg" aria-labelledby="editTitle">
+    <form method="dialog">
+      <h2 id="editTitle">Modifier la collection</h2>
+      <label>Titre <input name="title" autocomplete="off"></label>
+      <label>Catégorie <input name="category" list="catList" autocomplete="off"></label>
+      <datalist id="catList"></datalist>
+      <p class="hint">Un champ vide reprend le nom du dossier. Rien n'est renommé sur le disque.</p>
+      <menu>
+        <button type="button" class="btn" data-close>Annuler</button>
+        <button class="btn primary" value="ok">Enregistrer</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <dialog id="askDlg" aria-labelledby="askTitle">
+    <form method="dialog">
+      <h2 id="askTitle">Quelle version copier ?</h2>
+      <menu id="askChoices" class="stack"></menu>
+      <menu><button type="button" class="btn" data-close>Annuler</button></menu>
+    </form>
+  </dialog>
+
+  <!-- à la première photo notée, puis par le rappel (voir lightroomTip) -->
+  <dialog id="lrDlg" aria-labelledby="lrTitle">
+    <form method="dialog">
+      <h2 id="lrTitle">Voir ces étoiles dans Lightroom</h2>
+      <p>Lightroom ne relit pas tout seul un dossier qu'il a déjà affiché :</p>
+      <section id="lrCloud">
+        <h3>Lightroom</h3>
+        <ol>
+          <li>Dans l’onglet « Local », ouvrez le panneau Photos, à gauche.</li>
+          <li>Faites un clic droit sur le dossier, puis « Actualiser le dossier ».</li>
+        </ol>
+        <p class="hint">À faire avant de retoucher : sinon, Lightroom remet les anciennes étoiles. S'il trie par notation, les photos y changent de place. Dans l'autre sens, rien à faire : les étoiles données dans Lightroom arrivent ici toutes seules.</p>
+      </section>
+      <section id="lrClassic">
+        <h3>Lightroom Classic</h3>
+        <ol>
+          <li>Dans le module Bibliothèque, sélectionnez les photos.</li>
+          <li>Dans le menu Métadonnées, choisissez « Lire les métadonnées depuis les fichiers ».</li>
+        </ol>
+        <p class="hint">Cette lecture ne s'annule pas et reprend aussi les réglages du fichier : une retouche que Classic n'y a pas enregistrée peut être perdue.</p>
+      </section>
+      <menu><button class="btn primary">Compris</button></menu>
+    </form>
+  </dialog>
+
+  <!-- fenêtre fermée pendant une copie ou un import (voir askClose) -->
+  <dialog id="closeDlg" aria-labelledby="closeTitle">
+    <form method="dialog">
+      <h2 id="closeTitle"></h2>
+      <p class="hint"></p>
+      <menu>
+        <button class="btn" value="stop">Arrêter et fermer</button>
+        <button class="btn primary" value="">Attendre la fin</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <!-- nouvelle collection (voir import.js) : son nom, puis la copie -->
+  <dialog id="impDlg" aria-labelledby="impTitle">
+    <form method="dialog">
+      <h2 id="impTitle">Nouvelle collection</h2>
+      <label>Nom <input name="name" autocomplete="off" maxlength="120"></label>
+      <label>Ranger dans <select name="place"></select></label>
+      <p class="hint" id="impWhere" role="status"></p>
+      <menu>
+        <button type="button" class="btn" data-close>Annuler</button>
+        <button class="btn primary" value="ok">Importer</button>
+      </menu>
+    </form>
+  </dialog>
+  <dialog id="impRun" aria-labelledby="impRunTitle">
+    <h2 id="impRunTitle"></h2>
+    <p id="impDone" role="status"></p>
+    <progress aria-label="Avancement"></progress>
+    <div id="impMore"></div>
+    <menu></menu>
+  </dialog>
+
+  <dialog id="setDlg" class="wide" aria-labelledby="setTitle">
+    <h2 id="setTitle">Réglages</h2>
+    <section>
+      <div><h3>Dossier de photos</h3><p id="setRoot"></p></div>
+      <button type="button" class="btn" id="folder">Changer…</button>
+    </section>
+    <section>
+      <h3 id="themeTitle">Thème</h3>
+      <div class="tabs" id="theme" role="group" aria-labelledby="themeTitle"><button type="button" data-look="">Automatique</button><button type="button" data-look="light">Clair</button><button type="button" data-look="dark">Sombre</button></div>
+    </section>
+    <section>
+      <h3 id="langTitle">Langue</h3>
+      <div class="tabs" id="langs" role="group" aria-labelledby="langTitle"><button type="button" data-lang="fr" lang="fr">Français</button><button type="button" data-lang="en" lang="en">English</button></div>
+    </section>
+    <section>
+      <div><h3>Favoris et tri</h3><p>Une copie garde les marques, les titres et les couvertures. Pas les photos.</p></div>
+      <button type="button" class="btn" id="setSave">Enregistrer une copie…</button>
+      <button type="button" class="btn" id="setBack">Reprendre une copie…</button>
+    </section>
+    <section>
+      <div><h3>Miniatures</h3><p><span id="setCache"></span>. Une fois vidées, elles se refont à l'affichage et au prochain lancement.</p></div>
+      <button type="button" class="btn" id="setClear">Vider</button>
+    </section>
+    <p id="setSaid" role="status"></p>
+    <footer>
+      <span id="setVersion"></span>
+      <button type="button" class="btn" id="setData">Dossier des données</button>
+      <button type="button" class="btn" id="setHelp">Aide et touches <kbd>?</kbd></button>
+      <button type="button" class="btn" data-close>Fermer</button>
+    </footer>
+  </dialog>
+  <dialog id="backDlg" aria-labelledby="backTitle">
+    <form method="dialog">
+      <h2 id="backTitle">Reprendre cette copie ?</h2>
+      <p id="backText"></p>
+      <p class="hint">Votre tri actuel est d'abord mis de côté dans le dossier des données (« copies »).</p>
+      <menu>
+        <button type="button" class="btn" data-close>Annuler</button>
+        <button class="btn primary" value="ok">Reprendre</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <!-- les touches (« ? », « Plus », Réglages) : à tenir à jour avec les écouteurs keydown de app.js et import.js -->
+  <dialog id="helpDlg" class="wide" tabindex="-1" aria-labelledby="helpTitle">
+    <h2 id="helpTitle">Aide et touches</h2>
+    <ol>
+      <li>Cliquez sur une photo pour l'ouvrir en grand.</li>
+      <li><kbd>P</kbd> la garde, <kbd>X</kbd> la rejette, <kbd>→</kbd> montre la suivante. Rejeter ne supprime aucun fichier.</li>
+      <li>Le filtre « Gardées » réunit ensuite les photos gardées, prêtes à copier.</li>
+    </ol>
+    <div class="keys">
+      <div>
+        <section>
+          <h3>Photo ouverte</h3>
+          <dl>
+            <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Photo précédente, suivante</dd>
+            <dt><kbd>P</kbd></dt><dd>Garder</dd>
+            <dt><kbd>X</kbd></dt><dd>Rejeter</dd>
+            <dt><kbd>F</kbd></dt><dd>Favori, ou ne plus l'être</dd>
+            <dt><kbd>U</kbd></dt><dd>Enlever « Gardée » ou « Rejetée »</dd>
+            <dt><kbd>1</kbd> … <kbd>5</kbd></dt><dd>Étoiles, les mêmes que dans Lightroom. <kbd>0</kbd> les enlève</dd>
+            <dt><kbd>Maj</kbd> + <kbd>P</kbd> <kbd>X</kbd> <kbd>F</kbd> <kbd>U</kbd> <kbd>1</kbd> …</dt><dd>Le même geste, puis photo suivante</dd>
+            <dt><kbd>G</kbd></dt><dd>Rafale : garder cette photo, rejeter celles qui ne sont pas triées, passer à la suite</dd>
+            <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Rafale précédente, suivante</dd>
+            <dt><kbd>Espace</kbd> <kbd>Z</kbd></dt><dd>Agrandir, ou photo entière (aussi : double-clic, molette)</dd>
+            <dt><kbd>R</kbd></dt><dd>L'autre version : RAW ou export</dd>
+            <dt><kbd>I</kbd></dt><dd>Réglages de prise de vue</dd>
+            <dt><kbd>D</kbd></dt><dd>Diaporama</dd>
+            <dt><kbd>Ctrl</kbd> <kbd>C</kbd></dt><dd>Copier la photo, à coller ailleurs</dd>
+            <dt><kbd>Échap</kbd></dt><dd>Fermer</dd>
+          </dl>
+        </section>
+      </div>
+      <div>
+        <section>
+          <h3>Grille</h3>
+          <dl>
+            <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Encadrer une photo</dd>
+            <dt><kbd>Entrée</kbd> <kbd>Espace</kbd></dt><dd>L'ouvrir. Entrée, sans photo encadrée : la première à trier</dd>
+            <dt><kbd>P</kbd> <kbd>X</kbd> <kbd>F</kbd> <kbd>U</kbd> <kbd>0</kbd> … <kbd>5</kbd></dt><dd>Les mêmes gestes, sur la sélection, sinon la photo encadrée ou sous la souris</dd>
+            <dt><kbd>Maj</kbd> + clic</dt><dd>Dans une sélection : toutes les photos jusqu'à celle-ci</dd>
+            <dt><kbd>Ctrl</kbd> <kbd>A</kbd></dt><dd>Tout sélectionner</dd>
+            <dt><kbd>Entrée</kbd></dt><dd>Dès deux photos sélectionnées : les ouvrir, elles seules, pour les comparer</dd>
+            <dt><kbd>Échap</kbd></dt><dd>Désélectionner</dd>
+            <dt><kbd>Ctrl</kbd> <kbd>C</kbd></dt><dd>Copier les photos, à coller ailleurs</dd>
+            <dt><kbd>Ctrl</kbd> <kbd>P</kbd></dt><dd>Planche-contact</dd>
+            <dt>Clic droit</dt><dd>Les gestes d'une photo</dd>
+          </dl>
+        </section>
+        <section>
+          <h3>Partout</h3>
+          <dl>
+            <dt><kbd>Ctrl</kbd> <kbd>Z</kbd></dt><dd>Annuler la dernière marque ou les dernières étoiles</dd>
+            <dt><kbd>Ctrl</kbd> <kbd>F</kbd></dt><dd>Chercher : une collection, ou des numéros de photo</dd>
+            <dt><kbd>Ctrl</kbd> <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Agrandir, réduire la page, taille normale</dd>
+            <dt><kbd>F5</kbd></dt><dd>Relire le dossier de photos</dd>
+            <dt><kbd>?</kbd></dt><dd>Cette aide</dd>
+          </dl>
+        </section>
+        <section>
+          <h3>Carte SD</h3>
+          <dl>
+            <dt><kbd>Espace</kbd></dt><dd>Cocher la photo choisie avec les flèches</dd>
+            <dt><kbd>Ctrl</kbd> <kbd>A</kbd></dt><dd>Cocher toutes les nouvelles photos</dd>
+          </dl>
+        </section>
+      </div>
+    </div>
+    <menu><button type="button" class="btn" data-close>Fermer</button></menu>
+  </dialog>
+
+  <script src="langue.js"></script>
+  <script src="glass.js"></script>
+  <script src="curseur.js"></script>
+  <script src="import.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

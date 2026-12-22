@@ -1,0 +1,169 @@
+/* Passevue : les fondations. Les écrans sont dans home.css (accueil), shoot.css (shooting, favoris, grille)
+   et overlay.css (plein écran, menu, boîtes, messages).
+   Gris strictement neutres autour des photos (un fond teinté fausse l'œil). Deux couleurs : le corail pour ce qu'on actionne
+   (boutons, curseurs), le jaune pour les marques.
+   Le verre (.glass, voir glass.js) est réservé à ce qui flotte au-dessus des photos, jamais aux vignettes. */
+
+/* Figtree (licence libre OFL, polices/LICENCE-Figtree.txt), livrée avec l'application */
+@font-face { font-family: Figtree; src: url(polices/figtree.woff2) format("woff2"); font-weight: 300 900; }
+@font-face {
+  font-family: Figtree;
+  src: url(polices/figtree-ext.woff2) format("woff2");
+  font-weight: 300 900;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#f3f3f3, #151515);
+  --well: light-dark(#e4e4e4, #242424);
+  --ink: light-dark(#161616, #f4f4f4);
+  --muted: light-dark(#5c5c5c, #a8a8a8);
+  --line: light-dark(#d5d5d5, #363636);
+  --press: light-dark(rgb(0 0 0 / .10), rgb(255 255 255 / .17)); /* survol, état actif : se pose sur le verre comme sur la page */
+  --mark: #ffc400;
+  --accent: #b8321a; /* en aplat, sous du texte blanc : 6:1 */
+  --accent-line: light-dark(#b8321a, #ff9468); /* en trait fin, sur la page ou sur le verre */
+  --display: Figtree, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --text: Figtree, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --pad: clamp(16px, 1.7vw, 32px);
+  --gap: 6px;
+  /* arrondis : du plus grand au plus petit ; un élément posé dans une capsule prend le rayon de la capsule moins son retrait */
+  --r-cover: 28px;
+  --r-panel: 22px;
+  --r-tile: 10px;
+  --bar-h: 48px;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+* { box-sizing: border-box; }
+html { scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: light-dark(#a6a6a6, #5a5a5a) transparent; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 14px/1.5 var(--text);
+  user-select: none;
+  -webkit-user-select: none;
+}
+img { display: block; -webkit-user-drag: none; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+/* pour les lecteurs d'écran seulement */
+.unseen { position: fixed; top: 0; left: 0; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+h1:focus { outline: 0; } /* il reçoit le focus après un changement de page (voir refocus) : rien à y activer */
+h1, h2 { margin: 0; font-family: var(--display); font-weight: 650; letter-spacing: -.022em; }
+.ic { display: block; width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Verre. --lens (la réfraction des bords) est posée par glass.js à la taille de l'élément ; sans elle, un flou simple.
+   La teinte et la luminosité sont réglées pour que le texte reste lisible sur une photo blanche comme sur une noire.
+   Pas de verre dans du verre : le navigateur ne montrerait rien à travers le second. */
+.glass {
+  --muted: light-dark(#303030, #e2e2e2);
+  --rim: light-dark(rgb(255 255 255 / .95), rgb(255 255 255 / .5));
+  color: var(--ink);
+  background: light-dark(rgb(255 255 255 / .72), rgb(24 24 24 / .64)); /* 4,5:1 pour le texte, même survolé, sur une photo blanche comme sur une noire */
+  backdrop-filter: var(--lens, blur(14px)) saturate(1.6) brightness(var(--glass-light));
+  --glass-light: 1;
+  border: 0;
+  box-shadow:
+    inset 0 1px .5px var(--rim),
+    inset 0 -1px .5px color-mix(in srgb, var(--rim) 45%, transparent),
+    inset 0 0 0 1px light-dark(rgb(0 0 0 / .07), rgb(255 255 255 / .10)),
+    0 12px 34px rgb(0 0 0 / .22);
+}
+:root[data-theme="dark"] .glass { --glass-light: .62; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .glass { --glass-light: .62; } }
+/* « Effets de transparence » coupés dans Windows, ou contraste renforcé */
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .glass { background: var(--paper); backdrop-filter: none; box-shadow: 0 0 0 1px var(--line), 0 8px 24px rgb(0 0 0 / .18); }
+}
+
+/* Barre du haut : des capsules de verre, fixes sur l'accueil ; ailleurs elles partent avec le défilement
+   et la barre d'outils de la grille prend leur place */
+.bar {
+  position: absolute;
+  z-index: 8;
+  top: 16px;
+  left: var(--pad);
+  right: var(--pad);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none; /* entre les capsules, on clique ce qui est dessous */
+}
+.bar > :not(.spacer) { pointer-events: auto; }
+body[data-view="home"] .bar { position: fixed; }
+.spacer { flex: 1; }
+.capsule { display: flex; align-items: center; gap: 2px; height: var(--bar-h); padding: 5px; border-radius: calc(var(--bar-h) / 2); }
+.brand { display: flex; align-items: center; gap: 9px; padding: 0 14px 0 6px; font: 700 18px/1 var(--display); letter-spacing: -.02em; color: inherit; text-decoration: none; border-radius: 19px; line-height: 38px; }
+.places { display: flex; gap: 2px; }
+.places a { position: relative; padding: 0 16px; border-radius: 19px; color: inherit; font-weight: 550; line-height: 38px; text-decoration: none; }
+.places a:hover { background: var(--press); }
+
+/* Le curseur d'un sélecteur (voir curseur.js) : il glisse sous le choix en cours, qui n'a plus de fond à lui.
+   Neutre partout, corail pour les onglets : une seule pastille de couleur par barre. */
+.slides { position: relative; }
+.slides :is(button, a) { position: relative; }
+.thumb { position: absolute; left: 0; background: var(--press); border-radius: 99px; pointer-events: none; will-change: transform, width; }
+.tabs .thumb {
+  background: linear-gradient(#cc4325, var(--accent));
+  box-shadow: inset 0 1px .5px rgb(255 255 255 / .55), inset 0 -1px .5px rgb(255 255 255 / .22), 0 2px 9px rgb(120 30 8 / .34);
+}
+@media (forced-colors: active) { .thumb { display: none; } }
+#q {
+  width: min(300px, 30vw);
+  min-width: 0; /* le champ cède la place avant que les boutons sortent de la fenêtre */
+  height: var(--bar-h);
+  padding: 0 20px;
+  border-radius: calc(var(--bar-h) / 2);
+  user-select: text;
+  -webkit-user-select: text;
+}
+#q::placeholder { color: var(--muted); }
+.capsule .btn { display: grid; place-items: center; min-width: 38px; height: 38px; padding: 0 9px; border-radius: 19px; }
+@media (max-width: 800px) { .places a { padding-inline: 11px; } .brand { padding-inline: 4px 10px; } }
+
+:where(.btn) {
+  padding: 9px 16px;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 999px;
+  font-weight: 550;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.btn:hover { background: var(--press); }
+.btn.primary { background: var(--accent); color: #fff; }
+.btn.primary:hover { background: color-mix(in srgb, var(--accent) 88%, #000); }
+
+/* « Plus », « Trier par » : un bouton qui déplie un menu */
+:is(.plus, .sort)::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 2px 3px 8px; border: solid currentColor; border-width: 0 2px 2px 0; rotate: 45deg; }
+#lbMore::after { margin-left: 0; } /* l'écart entre un mot et sa touche y est déjà */
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}
+
+/* Planche-contact (voir contactSheet) : absente à l'écran ; à l'impression, elle seule, cinq photos par rangée */
+#sheet { display: none; }
+@media print {
+  @page { margin: 12mm; }
+  :root { color-scheme: light; }
+  body { background: #fff; color: #000; }
+  body > :not(#sheet) { display: none !important; }
+  #sheet { display: block; font: 9pt/1.3 var(--text); }
+  #sheet header { margin-bottom: 6mm; }
+  #sheet h1 { font-size: 20pt; line-height: 1.1; }
+  #sheet header p { margin: 2mm 0 0; color: #555; font-size: 10pt; }
+  .sheetGrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5mm 4mm; }
+  .sheetGrid figure { margin: 0; break-inside: avoid; }
+  /* case carrée, photo entière dedans : verticales et horizontales sans recadrage */
+  .sheetGrid img { width: 100%; aspect-ratio: 1; object-fit: contain; }
+  .sheetGrid figcaption { margin-top: 1mm; text-align: center; font-variant-numeric: tabular-nums; }
+}

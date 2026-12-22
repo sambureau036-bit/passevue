@@ -1,0 +1,7 @@
+# produits de compilation
+/target
+/gen
+Planche.exe
+
+# maquettes : captures contenant des photos de personnes, à ne pas publier
+/docs/maquettes/

@@ -1,0 +1,247 @@
+/* Touche écrite dans un bouton ou un menu */
+kbd {
+  padding: 1px 6px;
+  background: rgb(128 128 128 / .28);
+  border-radius: 6px;
+  font: 12px/18px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; /* Figtree n'a ni ← ni → */
+}
+
+/* Menu du clic droit : les gestes de la vignette ou de la carte, la touche à droite */
+#ctx {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: max-content; /* sinon elle dépend de l'endroit où le menu d'avant s'est posé */
+  min-width: 260px;
+  max-width: calc(100vw - 8px);
+  padding: 6px;
+  list-style: none;
+  border-radius: var(--r-panel);
+  max-height: calc(100vh - 8px);
+  transition: opacity .15s var(--ease), translate .15s var(--ease);
+}
+@starting-style { #ctx:popover-open { opacity: 0; translate: 0 -6px; } }
+#ctx button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 24px;
+  padding: 7px 12px;
+  background: none;
+  border: 0;
+  border-radius: calc(var(--r-panel) - 6px);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+#ctx button:hover, #ctx button:focus-visible { background: var(--press); outline: 0; }
+#ctx button:disabled { background: none; opacity: .5; }
+#ctx kbd { margin-left: auto; }
+#ctx [aria-checked="true"]:only-child::after { content: "✓"; margin-left: auto; } /* le choix en cours (« Trier par ») */
+#ctx [role="separator"] { height: 1px; margin: 5px 12px; background: var(--press); }
+#ctx .stars { min-height: 34px; padding: 0 6px 0 12px; }
+#ctx .stars span { margin-right: auto; }
+#ctx .note { padding: 5px 12px; color: var(--muted); font-size: 13px; }
+
+/* Avancement et messages */
+#pill, #busy, #toast { position: fixed; margin: 0; border-radius: var(--r-panel); font-variant-numeric: tabular-nums; }
+/* en bas, au-dessus de la barre de sélection quand elle est là, quelle que soit sa hauteur */
+:is(#selbar, #impbar, #copyKept) { anchor-name: --selbar; }
+#pill, #busy { z-index: 9; bottom: calc(anchor(--selbar top, 8px) + 12px); padding: 8px 16px; font-size: 13px; }
+#pill { left: 20px; }
+/* lecture du dossier qui dépasse 300 ms (disque lent ou réseau) */
+#busy { right: 20px; }
+body:has(#busy:not([hidden])) { cursor: progress; }
+/* sous la barre du haut, ou sous la barre d'outils collée (voir placeToast), sans couvrir leurs commandes */
+#toast {
+  z-index: 40;
+  top: max(76px, var(--top, 0px));
+  left: 0;
+  right: 0;
+  width: fit-content;
+  max-width: min(640px, 100vw - 40px);
+  margin-inline: auto;
+  padding: 11px 20px;
+  cursor: default;
+  overflow-wrap: anywhere; /* noms de fichiers sans espace */
+}
+#toast.stays { cursor: pointer; }
+#toast .btn { margin: -6px -10px -6px 12px; padding: 5px 13px; background: var(--press); }
+#toast .btn:hover { background: var(--ink); color: var(--paper); }
+/* photo ouverte : juste au-dessus des boutons de tri, là où l'on regarde déjà */
+body:has(#lb:not([hidden])) #toast { top: auto; bottom: 90px; color-scheme: dark; }
+body:has(#lb:not([hidden])) #ctx { color-scheme: dark; --glass-light: .62; }
+
+/* Plein écran : toujours sombre et neutre, pour juger la photo. Les rangées : nom et commandes rares, photo, aide de la première photo, tri. */
+#lb {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr) auto;
+  overflow: hidden;
+  background: #161616;
+  color: var(--ink);
+  color-scheme: dark;
+  outline: 0;
+}
+#lb .glass { --glass-light: .62; } /* celui du thème sombre, même quand l'application est en clair */
+/* la page derrière ne défile pas et sa barre de défilement ne borde pas la photo */
+html:has(#lb:not([hidden])) { overflow: hidden; background: #161616; }
+html:has(#lb.slideshow) { background: #000; scrollbar-gutter: auto; }
+
+.lbBar { display: contents; } /* seulement les capsules : rien entre elles qui prenne les clics de la photo */
+#lbName, #lbSide, #lbDock { z-index: 1; border-radius: 22px; }
+#lbName {
+  justify-self: start;
+  align-self: start;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 14px;
+  max-width: calc(100% - 28px);
+  min-height: 44px;
+  margin: 14px 0 10px 18px;
+  padding: 12px 20px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+#lbName .who { display: flex; gap: 10px; min-width: 0; font-weight: 600; white-space: nowrap; }
+#lbName .who > :not(em) { overflow: hidden; text-overflow: ellipsis; }
+#lbName .toShoot + span { flex-shrink: 0; max-width: 70%; } /* le nom du shooting se coupe avant celui de la photo */
+#lbName em { padding: 0 8px; background: var(--press); border-radius: 10px; font-style: normal; font-weight: 500; }
+#lbName .state { display: flex; gap: 14px; color: var(--muted); white-space: nowrap; }
+#lbName b { font-weight: 600; color: var(--mark); }
+#lbName b.rej { color: var(--ink); } /* le jaune veut dire « gardée », nulle part « rejetée » */
+#lbName .lr { color: var(--ink); }
+#lbName .info { grid-column: 1 / -1; margin-top: 2px; color: var(--muted); font-size: 13px; line-height: 18px; }
+
+#lbSide, #lbDock { display: flex; gap: 2px; }
+#lbSide { align-self: start; margin: 14px 18px 10px 0; padding: 4px; }
+#lbDock { grid-area: 4 / 1 / auto / -1; justify-self: center; margin: 14px 0 18px; padding: 6px; border-radius: 30px; }
+.lbBar button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  background: none;
+  border: 0;
+  border-radius: 18px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+#lbDock button { height: 48px; padding: 0 20px; border-radius: 24px; }
+#lbDock [data-step] { width: 48px; padding: 0; justify-content: center; }
+#lbDock [data-step]:disabled { background: none; opacity: .3; cursor: default; }
+#lbDock .sep { align-self: center; }
+/* sous la photo, jamais dessus ; elle s'en va avec la première photo triée (voir paintLb) */
+#lbHelp { grid-area: 3 / 1 / auto / -1; justify-self: center; margin: 12px 20px 0; font-size: 15px; line-height: 22px; text-align: center; text-wrap: balance; }
+#lbHelp .ic { display: inline-block; width: 16px; height: 16px; vertical-align: -3px; stroke-width: 2.4; }
+.zoomed #lbHelp { visibility: hidden; } /* la photo déborde dessous ; la place reste, elle ne change pas de taille */
+.lbBar button:hover, #lbAlt[aria-pressed="true"] { background: var(--press); }
+#lbKeep[aria-pressed="true"] { background: var(--mark); color: #161616; }
+#lbRej[aria-pressed="true"] { background: #e6e6e6; color: #161616; }
+#lbFav .ico { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; }
+#lbFav[aria-pressed="true"] .ico { fill: var(--mark); stroke: var(--mark); }
+
+/* fenêtre étroite : le nom sur une ligne, l'état dessous. Toujours deux lignes : la photo ne change pas de taille quand on trie */
+@media (max-width: 1100px) {
+  #lbName { grid-template-columns: minmax(0, 1fr); padding-block: 7px; }
+  #lbSide kbd { display: none; }
+}
+@media (max-width: 800px) {
+  #lbName { margin-left: 12px; padding-inline: 16px; }
+  #lbName .state { gap: 10px; }
+  #lbName .info { min-height: 36px; }
+  #lbSide { margin-right: 12px; }
+  #lbSide button { padding: 0 11px; }
+  #lbDock button { padding: 0 13px; }
+}
+@media (max-height: 640px) {
+  #lbDock { margin: 10px 0 12px; padding: 4px; border-radius: 22px; }
+  #lbDock button { height: 36px; border-radius: 18px; }
+  body:has(#lb:not([hidden])) #toast { bottom: 66px; }
+}
+
+/* la photo zoomée déborde de la scène, jusqu'aux bords de #lb */
+.stage { position: relative; grid-area: 2 / 1 / auto / -1; min-height: 0; }
+#lbImg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; will-change: transform; }
+.zoomed #lbImg { cursor: grab; }
+.zoomed #lbImg:active { cursor: grabbing; }
+/* flèches : le bouton rond seul s'estompe, un ancêtre transparent casserait son verre */
+.nav { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; width: 11%; min-width: 84px; padding: 0 18px; background: none; border: 0; }
+.nav .glass { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 24px; opacity: 0; transition: opacity .15s var(--ease); }
+.nav:hover .glass { opacity: 1; }
+.nav.prev { left: 0; }
+.nav.next { right: 0; justify-content: flex-end; }
+.nav:disabled, .zoomed .nav { display: none; }
+
+/* diaporama : la photo seule, sur du noir, d'un bord à l'autre (sans les capsules, la scène prend toute la hauteur) */
+#lb.slideshow { background: #000; }
+#lb.slideshow .lbBar, #lb.slideshow .nav { display: none; }
+#lb.slideshow.idle, #lb.slideshow.idle * { cursor: none; }
+
+/* Boîtes de dialogue : opaques, on y lit et on y écrit */
+dialog { width: min(420px, 90vw); padding: 26px; background: var(--paper); color: var(--ink); border: 0; border-radius: var(--r-cover); box-shadow: 0 24px 70px rgb(0 0 0 / .35); }
+dialog::backdrop { background: rgb(0 0 0 / .5); }
+dialog h2 { margin-bottom: 18px; font-size: 24px; }
+dialog label { display: grid; gap: 6px; margin-bottom: 14px; color: var(--muted); }
+dialog input {
+  padding: 10px 14px;
+  background: var(--well);
+  color: var(--ink);
+  border: 1px solid transparent; /* visible en contraste renforcé */
+  border-radius: 14px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+dialog .hint { margin: 0 0 20px; color: var(--muted); font-size: 13px; }
+dialog menu { display: flex; justify-content: flex-end; gap: 6px; margin: 0; padding: 0; }
+dialog menu.stack { flex-direction: column; margin-bottom: 14px; }
+dialog menu.stack .btn { padding: 12px 16px; background: var(--well); border-radius: 14px; text-align: left; white-space: normal; }
+dialog menu.stack .btn:hover { background: var(--line); }
+dialog menu.stack .btn.primary, dialog menu.stack .btn.primary:hover { background: var(--accent); } /* le choix que valide Entrée */
+dialog menu.stack small { display: block; margin-top: 3px; font-size: 13px; line-height: 1.4; opacity: .72; }
+
+/* Réglages, aide : plus larges, des rangées séparées par un filet */
+dialog.wide { width: min(640px, 92vw); outline: 0; }
+dialog h3 { margin: 0; font: 600 14px/1.5 var(--text); }
+#lrDlg ol { margin: 4px 0 10px; padding-left: 20px; }
+#setDlg section { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px 0; border-top: 1px solid var(--line); }
+#setDlg section > :first-child { flex: 1; }
+#setDlg section p, #setSaid, #setVersion { margin: 0; color: var(--muted); font-size: 13px; }
+#setRoot { overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+#setDlg .btn:not(.primary) { background: var(--well); }
+#setDlg .btn:not(.primary):hover { background: var(--line); }
+#setDlg .btn:disabled { opacity: .5; }
+#setDlg .tabs button { background: none; border: 0; }
+#setDlg .tabs button[aria-pressed="true"] { color: #fff; }
+#setSaid:not(:empty) { padding: 10px 14px; margin-bottom: 14px; background: var(--well); border-radius: 14px; color: var(--ink); }
+#setDlg footer { display: flex; align-items: center; gap: 8px; padding-top: 18px; border-top: 1px solid var(--line); }
+#setVersion { flex: 1; }
+#backText { margin: 0 0 10px; overflow-wrap: anywhere; }
+
+#helpDlg { width: min(1040px, 94vw); }
+#helpDlg ol { margin: 0 0 16px; padding-left: 20px; font-size: 15px; line-height: 1.7; }
+.keys { display: grid; grid-template-columns: 1fr 1fr; gap: 0 36px; }
+.keys section { margin-bottom: 12px; }
+.keys dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 6px 0 0; }
+.keys :is(dt, dd) { margin: 0; line-height: 20px; }
+.keys dd { color: var(--muted); }
+@media (max-width: 800px) { .keys { grid-template-columns: 1fr; } }
+
+/* Thèmes de contraste de Windows : fonds et ombres disparaissent, or ils portent seuls le choix en cours, la coche et l'anneau du bandeau */
+@media (forced-colors: active) {
+  [aria-pressed="true"], .places [aria-current] {
+    forced-color-adjust: none;
+    background: Highlight !important;
+    color: HighlightText !important;
+  }
+  #ctx button:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+  .tile.sel .marks::after { border: 4px solid Highlight; }
+  .hero:focus-visible::after { border: 4px solid Highlight; }
+  :is(.lrFilter [data-stars], .stars button) { forced-color-adjust: none; background: none !important; -webkit-text-stroke-color: CanvasText; }
+  :is(.lrFilter [data-stars], .stars button):not(.on) { color: Canvas !important; }
+  :is(.lrFilter [data-stars], .stars button).on { color: CanvasText !important; }
+  .size input::-webkit-slider-runnable-track { border: 1px solid CanvasText; }
+}
