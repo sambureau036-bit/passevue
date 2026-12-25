@@ -566,6 +566,8 @@ struct ShootOut {
     exports: Vec<P>,
     raws: Vec<P>,
     videos: Vec<scan::Video>,
+    /// Lightroom ou Lightroom Classic est installé : la page propose d'y ouvrir la collection.
+    lightroom: bool,
 }
 
 #[tauri::command(async)]
@@ -584,7 +586,7 @@ fn get_shoot(rel: String) -> Result<ShootOut, String> {
     let shows = |p: &&P, cover: &String| p.photo.src == *cover || p.photo.files.get("boitier") == Some(cover);
     let cover = card.cover.as_ref().and_then(|c| exports.iter().chain(&raws).find(|p| shows(p, c)));
     card.cover_ratio = cover.map(|p| p.w as f32 / p.h as f32);
-    Ok(ShootOut { exports, raws, videos: s.videos.clone(), card })
+    Ok(ShootOut { exports, raws, videos: s.videos.clone(), lightroom: lightroom::installed().iter().any(Option::is_some), card })
 }
 
 /// Les favoris, shooting par shooting, du plus récent au plus ancien. Un RAW favori qui a une photo finie se montre
@@ -821,6 +823,55 @@ fn get_notes(raws: Vec<String>) -> Result<Vec<Option<lightroom::Note>>, String> 
 #[tauri::command(async)]
 fn lightroom_open() -> [bool; 2] {
     ["lightroom.exe", "Lightroom.exe"].map(running)
+}
+
+/// Le dossier d'une collection à montrer dans Lightroom, et combien de ses photos sont ailleurs. Lightroom n'ouvre qu'un dossier, sans
+/// ses sous-dossiers : celui qui a le plus de RAW, ce qu'on y retouche ; sans RAW, celui qui a le plus de photos.
+fn lightroom_folder(s: &scan::Shoot) -> Option<(&str, usize)> {
+    let photos = if s.raws.is_empty() { &s.exports } else { &s.raws };
+    let mut folders = BTreeMap::<&str, usize>::new();
+    for p in photos {
+        *folders.entry(p.src.rsplit_once('/').map_or("", |(dir, _)| dir)).or_default() += 1;
+    }
+    // à égalité, le premier par nom
+    let (dir, n) = folders.into_iter().rev().max_by_key(|(_, n)| *n)?;
+    Some((dir, photos.len() - n))
+}
+
+#[derive(Serialize)]
+struct Sent {
+    /// Lightroom Classic, et non Lightroom.
+    classic: bool,
+    /// Il tournait déjà : il garde alors les étoiles qu'il a déjà lues (essayé avec la 10.1). Lancé par ce clic, il lit les nouvelles.
+    running: bool,
+    /// Le nom du dossier ouvert, et le nombre de photos de la collection qui sont dans d'autres.
+    folder: String,
+    elsewhere: usize,
+}
+
+/// Ouvre le dossier d'une collection dans Lightroom : celui des deux qui tourne, sinon Lightroom, sinon Classic. Lightroom 10.1
+/// montre le dossier dans son onglet « Local », même déjà ouvert, sans rien envoyer en ligne (essayé). Classic : pas essayé.
+#[tauri::command(async)]
+fn open_lightroom(rel: String) -> Result<Sent, String> {
+    let root = root()?;
+    let shoots = rescan().1;
+    let s = shoots.iter().find(|s| s.rel == rel).ok_or("Cette collection n'existe plus : son dossier a été déplacé, renommé ou supprimé.")?;
+    let (dir, elsewhere) = lightroom_folder(s).ok_or("Cette collection n'a pas de photo à ouvrir dans Lightroom.")?;
+    let [cloud, classic] = lightroom::installed();
+    let running = lightroom_open();
+    let (exe, classic) = match (cloud, classic) {
+        (_, Some(exe)) if running == [false, true] => (exe, true),
+        (Some(exe), _) => (exe, false),
+        (None, Some(exe)) => (exe, true),
+        (None, None) => return Err("Lightroom n'est pas installé sur ce PC.".into()),
+    };
+    let path = if dir.is_empty() { root } else { root.join(dir) };
+    let folder = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+    std::process::Command::new(exe)
+        .arg(path.display().to_string().replace('/', "\\"))
+        .spawn()
+        .map_err(|e| format!("Lightroom ne s'est pas ouvert. ({e})"))?;
+    Ok(Sent { classic, running: running[classic as usize], folder, elsewhere })
 }
 
 /// Un programme de ce nom, à la majuscule près, tourne en ce moment.
@@ -1399,6 +1450,7 @@ fn main() {
             mark_photos,
             get_notes,
             lightroom_open,
+            open_lightroom,
             set_shoot,
             pick_folder,
             set_root,
@@ -1442,6 +1494,29 @@ mod tests {
 
     fn names(v: &[P]) -> Vec<&str> {
         v.iter().map(|p| p.photo.name.as_str()).collect()
+    }
+
+    #[test]
+    fn lightroom_gets_the_folder_of_most_raws() {
+        let at = |srcs: &[&str]| srcs.iter().map(|src| Photo { src: src.to_string(), ..p("x", None, None).photo }).collect::<Vec<_>>();
+        let shoot = |raws: &[&str], exports: &[&str]| scan::Shoot {
+            rel: "mariage".into(),
+            title: String::new(),
+            category: String::new(),
+            date: None,
+            mtime: 0,
+            newest: 0,
+            exports: at(exports),
+            raws: at(raws),
+            videos: vec![],
+            unread: BTreeMap::new(),
+        };
+        let both = shoot(&["mariage/carte 2/1.ARW", "mariage/carte 2/2.ARW", "mariage/carte 1/3.ARW"], &["mariage/export/1.jpg"; 4]);
+        assert_eq!(lightroom_folder(&both), Some(("mariage/carte 2", 1)), "les RAW, pas les exports");
+        assert_eq!(lightroom_folder(&shoot(&["b/1.ARW", "a/2.ARW"], &[])), Some(("a", 1)), "à égalité, le premier");
+        assert_eq!(lightroom_folder(&shoot(&[], &["mariage/export/1.jpg"])), Some(("mariage/export", 0)));
+        assert_eq!(lightroom_folder(&shoot(&["1.ARW"], &[])), Some(("", 0)), "le dossier choisi lui-même");
+        assert_eq!(lightroom_folder(&shoot(&[], &[])), None);
     }
 
     #[test]

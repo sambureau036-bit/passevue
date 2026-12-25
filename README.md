@@ -239,6 +239,20 @@ la sienne.
   par étoiles garde sa place jusqu'à la fermeture de la photo ouverte ou au prochain affichage de la grille. Les favoris ont leur
   propre choix, d'office par collection. L'accueil, lui, reste rangé de la collection la plus récente à la plus ancienne.
 
+## Ouvrir une collection dans Lightroom
+
+« Ouvrir dans Lightroom », en haut de chaque collection et dans son « Plus », ouvre son dossier dans Lightroom. Le bouton
+n'apparaît que si Lightroom ou Lightroom Classic est installé. Si les deux le sont, c'est celui qui est ouvert ; sinon, Lightroom.
+
+- Lightroom 10.1 (essayé le 25/12/2026) montre le dossier dans son onglet « Local », qu'il soit fermé ou déjà ouvert. Rien n'est
+  importé ni envoyé en ligne.
+- Lightroom n'ouvre qu'un dossier, sans ses sous-dossiers : celui qui contient le plus de RAW ou, sans RAW, le plus de photos. Passevue
+  dit combien de photos sont dans d'autres dossiers.
+- Déjà ouvert, Lightroom garde les anciennes étoiles d'un dossier qu'il a déjà affiché, même ouvert par ce bouton : si elles ont changé
+  dans Passevue depuis, elle rappelle d'actualiser le dossier. Fermé puis relancé par le bouton, il montre les nouvelles.
+- Fermé au départ, Lightroom s'est ouvert une fois sur onze sans le dossier : cliquer de nouveau. Un clic pendant qu'il se ferme n'ouvre rien.
+- Lightroom Classic reçoit le même dossier, mais ce qu'il en fait **n'a pas été essayé**.
+
 ## Étoiles et Lightroom
 
 De 0 à 5 étoiles, comme dans Lightroom : touches `1` à `5`, `0` pour les enlever (avec `Maj` : puis photo suivante), ou un clic
@@ -255,7 +269,7 @@ dans Bridge (note -1) se montre sans étoile ; annuler les étoiles qu'on lui do
   photo qu'il a déjà affichée, il ne relit pas le `.xmp` tout seul, même en changeant de dossier : panneau Photos, clic droit sur le
   dossier, « Actualiser le dossier » (ou clic droit sur des photos, « Actualiser »). Trié par notation, il les change alors de place.
   **Sans cela, retoucher la photo dans Lightroom réécrit ses anciennes étoiles par-dessus celles de Passevue.**
-  Après un redémarrage de Lightroom : pas essayé.
+  Après un redémarrage de Lightroom, il montre les nouvelles (essayé le 25/12/2026).
 - Lightroom Classic **n'a pas été essayé**. D'après l'aide d'Adobe, il ne relit un `.xmp` que sur demande : module Bibliothèque,
   sélectionner les photos, menu Métadonnées, « Lire les métadonnées depuis les fichiers » (noms relevés dans les textes de Classic
   16.1). Cette lecture remplace **aussi les réglages de développement** du catalogue par ceux du fichier, sans annulation possible,

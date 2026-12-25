@@ -279,6 +279,28 @@ function paintSize() {
 const sortTool = () => `<button class="sort" data-do="sort" popovertarget="ctx" aria-haspopup="menu">${tr('Trier par')}</button>`;
 const more = () => `<button class="plus" data-do="more" popovertarget="ctx" aria-haspopup="menu">${tr('Plus')}</button>`;
 
+// Seulement là où Lightroom est installé, pour une collection qui a des photos à y montrer (voir open_lightroom, src/main.rs).
+const toLightroom = s => s.lightroom && s.raws.length + s.exports.length > 0;
+async function openLightroom({ rel }) {
+  await queue.catch(() => {}); // les étoiles en route d'abord : Lightroom lit les .xmp en ouvrant le dossier
+  const sent = await call('open_lightroom', { rel }).catch(() => null);
+  if (!sent) return;
+  const opening = sent.classic ? tr`« ${sent.folder} » s’ouvre dans Lightroom Classic…` : tr`« ${sent.folder} » s’ouvre dans Lightroom…`;
+  const elsewhere = sent.elsewhere && tr`Il n’ouvre qu’un dossier à la fois. Dans d’autres dossiers : ${count(sent.elsewhere, 'photo')}.`;
+  // lancé par ce clic, il lit les étoiles d'aujourd'hui ; déjà ouvert, il garde celles qu'il a lues (essayé avec la 10.1)
+  const stale = restarred.delete(rel) && sent.running && tr('Actualisez-y le dossier avant de retoucher : il peut encore montrer les anciennes étoiles, et les remettre.');
+  // fermé, il s'est ouvert une fois sur onze sans le dossier ; un second clic l'a montré
+  const again = !sent.running && tr('S’il s’ouvre sans vos photos, cliquez de nouveau.');
+  const text = [opening, elsewhere, stale, again].filter(Boolean).join(' ');
+  if (stale) {
+    $('#lrCloud').hidden = sent.classic;
+    $('#lrClassic').hidden = !sent.classic;
+    toast(text, 0, ['Comment faire', () => $('#lrDlg').showModal()]);
+  } else if (elsewhere) notice(text);
+  else toast(text, again ? 10000 : undefined);
+}
+const restarred = new Set(); // collections dont des RAW ont changé d'étoiles depuis leur dernière ouverture dans Lightroom
+
 // Bandeau d'un shooting : la couverture, recadrable (voir frameCover).
 // La miniature posée en fond, déjà chargée, suit le même cadrage en attendant l'image nette.
 const heroHTML = s => `
@@ -289,6 +311,7 @@ const heroHTML = s => `
         <h1><button class="rename" data-do="rename" title="${tr('Renommer cette collection')}">${esc(shownTitle(s))}</button></h1>
         <p>${esc([dateText(s), category(s)].filter(Boolean).join(', '))}</p>
       </div>
+      ${toLightroom(s) ? `<button class="btn inLr" data-do="lightroom">${tr('Ouvrir dans Lightroom')}</button>` : ''}
     </section>`;
 
 function drawHero(s) {
@@ -1249,6 +1272,7 @@ async function save(marks, undoing) {
     for (const o of touched[i]) Object.assign(sure.get(o), { stars: Math.max(0, now.stars ?? sure.get(o).stars) });
     if (photos[i]) Object.assign(sure.get(photos[i]), { fav: now.fav, flag: now.flag });
     const undo = { fav: before('fav'), flag: before('flag'), stars: before('stars') };
+    if (undo.stars !== null && photos[i]?.files.raw) restarred.add(photos[i].shoot_rel);
     if (Object.values(undo).some(v => v !== null)) back.push({ key: marks[i].key, id: ids[i], ...undo, left: now });
   });
   const failed = done?.filter(r => r?.trouble) ?? [];
@@ -1656,6 +1680,7 @@ view.addEventListener('click', async e => {
   if (t.dataset.do === 'copyKept') return copyPhotos(S.list.slice());
   if (t.dataset.do === 'more') return moreMenu(e, toolsMenu());
   if (t.dataset.do === 'sort') return moreMenu(e, sortMenu());
+  if (t.dataset.do === 'lightroom') return openLightroom(S.shoot);
   if (t.dataset.do === 'rename') return openEdit('title');
   if (t.dataset.do === 'root') return $('#folder').click();
   if (t.dataset.do === 'retry') return route();
@@ -2035,6 +2060,7 @@ function toolsMenu() {
     ...(s ? [
       { text: 'Modifier le titre, la catégorie…', run: () => openEdit() },
       { text: 'Montrer le dossier dans l’explorateur', run: () => call('reveal', { rel: s.rel }).catch(() => {}) },
+      ...(toLightroom(s) ? [{ text: 'Ouvrir dans Lightroom', run: () => openLightroom(s) }] : []),
       '-'] : []),
     HELP,
   ];

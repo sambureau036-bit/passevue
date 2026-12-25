@@ -5,7 +5,7 @@ use crate::store;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Adresses des deux espaces de noms : le préfixe (`rdf`, `xmp`) est libre, c'est l'adresse qui compte.
@@ -274,6 +274,45 @@ fn value<'a>(xml: &'a [u8], name: &[u8]) -> Option<&'a [u8]> {
     Some(&text[..text.iter().position(|&b| b == end)?])
 }
 
+/// Les deux programmes d'Adobe : sa clé dans le registre, et sa place d'office. `lightroom:`, lui, lance Classic (vu avec 10.1 et 16.1).
+const CLOUD: (&str, &str) = ("Adobe.LightroomCC", r"Adobe\Adobe Lightroom CC\lightroom.exe");
+const CLASSIC: (&str, &str) = ("Adobe.AdobeLightroom", r"Adobe\Adobe Lightroom Classic\Lightroom.exe");
+
+/// Lightroom, puis Lightroom Classic, s'ils sont installés.
+pub fn installed() -> [Option<PathBuf>; 2] {
+    [CLOUD, CLASSIC].map(|(class, usual)| {
+        let known = open_command(class).and_then(|c| program(&c));
+        let usual = || std::env::var_os("ProgramFiles").map(|dir| Path::new(&dir).join(usual));
+        known.filter(|p| p.is_file()).or_else(|| usual().filter(|p| p.is_file()))
+    })
+}
+
+/// Le programme d'une commande du registre. Adobe écrit le sien sans guillemets, espaces compris : il finit à `.exe`.
+fn program(command: &str) -> Option<PathBuf> {
+    let command = command.trim_start().trim_start_matches('"');
+    let end = command.to_ascii_lowercase().find(".exe")? + 4;
+    Some(command[..end].into())
+}
+
+/// Ce que Windows lance pour ouvrir un fichier de cette classe : `HKEY_CLASSES_ROOT\<class>\shell\open\command`.
+fn open_command(class: &str) -> Option<String> {
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn RegGetValueW(key: isize, sub: *const u16, value: *const u16, flags: u32, kind: *mut u32, data: *mut u16, size: *mut u32) -> i32;
+    }
+    const HKEY_CLASSES_ROOT: isize = 0x8000_0000_u32 as i32 as isize;
+    const RRF_RT_REG_SZ: u32 = 2; // du texte, toujours fini par un zéro
+    let sub: Vec<u16> = format!(r"{class}\shell\open\command").encode_utf16().chain([0]).collect();
+    let mut text = [0u16; 1024];
+    let mut size = std::mem::size_of_val(&text) as u32;
+    // SAFETY : `sub` finit par un zéro, et `size` dit la place de `text`, en octets
+    let failed = unsafe {
+        RegGetValueW(HKEY_CLASSES_ROOT, sub.as_ptr(), std::ptr::null(), RRF_RT_REG_SZ, std::ptr::null_mut(), text.as_mut_ptr(), &mut size)
+    };
+    let len = text.iter().position(|c| *c == 0)?;
+    (failed == 0).then(|| String::from_utf16_lossy(&text[..len]))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -299,6 +338,20 @@ mod tests {
              crs:HasSettings=\"{settings}\"\n   crs:AlreadyApplied=\"False\">\n  </rdf:Description>\n </rdf:RDF>\n</x:xmpmeta>\n"
         )
         .into_bytes()
+    }
+
+    #[test]
+    fn program_of_a_registry_command() {
+        // tels que les installateurs d'Adobe les écrivent (10.1 et 16.1), puis avec des guillemets
+        for (command, exe) in [
+            (r#"C:\Program Files\Adobe\Adobe Lightroom CC\lightroom.exe "%L""#, r"C:\Program Files\Adobe\Adobe Lightroom CC\lightroom.exe"),
+            (r#""D:\Été\Lightroom.EXE" "%1""#, r"D:\Été\Lightroom.EXE"),
+        ] {
+            assert_eq!(program(command), Some(PathBuf::from(exe)));
+        }
+        assert_eq!(program("rundll32 truc.dll"), None);
+        assert_eq!(open_command("Planche.Nexiste.Pas"), None);
+        assert!(open_command("batfile").is_some_and(|c| c.contains("%1")), "le registre se lit");
     }
 
     #[test]

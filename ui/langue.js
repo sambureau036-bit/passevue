@@ -219,6 +219,13 @@ const EN = {
   'Utiliser en couverture': 'Use as cover',
   'Montrer dans l’explorateur': 'Show in File Explorer',
   'Montrer le dossier dans l’explorateur': 'Show folder in File Explorer',
+  'Ouvrir dans Lightroom': 'Open in Lightroom',
+  '« {0} » s’ouvre dans Lightroom…': 'Opening “{0}” in Lightroom…',
+  '« {0} » s’ouvre dans Lightroom Classic…': 'Opening “{0}” in Lightroom Classic…',
+  'Actualisez-y le dossier avant de retoucher : il peut encore montrer les anciennes étoiles, et les remettre.':
+    'Refresh the folder there before editing: it may still show the old stars, and restore them.',
+  'S’il s’ouvre sans vos photos, cliquez de nouveau.': 'If it opens without your photos, click again.',
+  'Il n’ouvre qu’un dossier à la fois. Dans d’autres dossiers : {0}.': 'It opens one folder at a time. In other folders: {0}.',
   'Modifier…': 'Edit…',
   'Modifier le titre, la catégorie…': 'Edit title, category…',
   'Planche-contact…': 'Contact sheet…',
@@ -435,6 +442,9 @@ const EN = {
 // Les phrases que Rust renvoie, toujours en français (src/), avec leurs noms et leurs nombres. La première qui convient l'emporte.
 // Les raisons données par Windows (« Accès refusé ») restent dans la langue de Windows.
 const EN_RUST = {
+  'Lightroom n\'est pas installé sur ce PC.': 'Lightroom is not installed on this PC.',
+  'Lightroom ne s\'est pas ouvert. ({0})': 'Lightroom did not open. ({0})',
+  'Cette collection n\'a pas de photo à ouvrir dans Lightroom.': 'This collection has no photos to open in Lightroom.',
   'Dossier de photos introuvable': 'Photo folder not found',
   'Dossier introuvable': 'Folder not found',
   'Un autre programme se sert du fichier .xmp. Réessayez dans un instant.': 'Another program is using the .xmp file. Try again in a moment.',

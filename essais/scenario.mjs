@@ -518,6 +518,44 @@ async function scenario() {
     await app.jusqu(`inPage().every(p => !p.stars)`);
     await onglet('raws');
   });
+  await fait('« Ouvrir dans Lightroom » : le bouton et « Plus » ouvrent la collection affichée, seulement si Lightroom est installé', async () => {
+    // Lightroom lui-même n'est pas lancé : la commande est remplacée par sa réponse
+    await app.ev(`{ window.vraiCall = call; window.ouvertes = []; window.ailleurs = 0; window.tourne = false; restarred.clear();
+      call = (n, a) => n === 'open_lightroom' ? (ouvertes.push(a.rel), Promise.resolve({ classic: false, running: tourne, folder: 'plage', elsewhere: ailleurs })) : vraiCall(n, a);
+      S.shoot.lightroom = false; drawHero(S.shoot); scrollTo(0, 0); }`);
+    const message = () => app.ev(`document.querySelector('#toast').firstChild.data`);
+    try {
+      assert.equal(await app.ev(`!!document.querySelector('.inLr') || toolsMenu().some(m => m.text === 'Ouvrir dans Lightroom')`), false);
+      await app.ev('S.shoot.lightroom = true; drawHero(S.shoot)');
+      await image('ouvrir-lightroom');
+      await app.clic('.hero .inLr');
+      await app.jusqu('ouvertes.length === 1');
+      assert.equal(await message(), `${tr`« ${'plage'} » s’ouvre dans Lightroom…`} ${tr('S’il s’ouvre sans vos photos, cliquez de nouveau.')}`);
+      await app.ev('ailleurs = 1; tourne = true');
+      await app.clic('.tools .plus');
+      await app.ev(`[...ctx.querySelectorAll('button')].find(b => b.textContent === ${JSON.stringify(tr('Ouvrir dans Lightroom'))}).click()`);
+      await app.jusqu('ouvertes.length === 2');
+      assert.ok((await message()).endsWith(tr`Il n’ouvre qu’un dossier à la fois. Dans d’autres dossiers : ${'1 photo'}.`));
+      assert.deepEqual(await app.ev('ouvertes'), ['plage', 'plage']);
+      // étoiles changées, Lightroom déjà ouvert : le rappel d'actualiser, une seule fois
+      const rappel = tr('Actualisez-y le dossier avant de retoucher : il peut encore montrer les anciennes étoiles, et les remettre.');
+      await app.ev(`tipped = true; ailleurs = 0; rate(2, [S.shoot.raws[0]])`);
+      await enregistre();
+      await app.clic('.hero .inLr');
+      await app.jusqu('ouvertes.length === 3');
+      assert.ok((await message()).endsWith(rappel));
+      await app.clic('#toast button');
+      assert.equal(await app.ev(`document.querySelector('#lrDlg').open && document.querySelector('#lrClassic').hidden`), true);
+      await app.clic('#lrDlg .btn');
+      await app.clic('.hero .inLr');
+      await app.jusqu('ouvertes.length === 4');
+      assert.ok(!(await message()).endsWith(rappel));
+      await annule();
+    } finally {
+      await app.ev(`call = vraiCall; document.querySelector('#toast').hidden = true`);
+      await retour();
+    }
+  });
   await fait('« Trier par » : récentes, anciennes, étoiles ; retenu, suivi à la fermeture de la photo, favoris à part', async () => {
     const noms = () => app.ev('S.list.map(p => p.name)');
     const trie = async (texte, bouton = '.tools .sort') => {
