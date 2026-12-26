@@ -299,19 +299,40 @@ async function openLightroom({ rel }) {
   } else if (elsewhere) notice(text);
   else toast(text, again ? 10000 : undefined);
 }
+const toLightcraft = s => s.lightcraft && s.raws.length + s.exports.length > 0;
+async function openLightcraft({ rel }) {
+  await queue.catch(() => {}); // les étoiles en route d'abord : elles partent avec la collection
+  toast('La collection s’ouvre dans LightCraft…', 0); // sa photothèque se met à jour avant qu'il paraisse
+  const sent = await call('open_lightcraft', { rel }).catch(() => null);
+  if (!sent) return;
+  // une photothèque ne s'ouvre qu'une fois à la fois : relancé, il ne montrerait qu'une erreur
+  if (sent.running) return notice('LightCraft est déjà ouvert et ne peut rien recevoir. Fermez-le, puis cliquez de nouveau : la collection et ses étoiles s’y ouvriront.');
+  const text = [
+    tr('La collection s’ouvre dans LightCraft…'),
+    sent.rated && tr`Étoiles mises à jour : ${count(sent.rated, 'photo')}.`,
+    sent.kept && tr`D’autres étoiles ont été données dans LightCraft, et y restent : ${count(sent.kept, 'photo')}.`,
+    sent.elsewhere && tr`LightCraft a déjà les mêmes photos dans un autre dossier, et ne les ajoute pas ici : ${count(sent.elsewhere, 'photo')}.`,
+    sent.failed && tr('Les étoiles des photos qu’il a déjà n’ont pas pu être mises à jour.'),
+  ].filter(Boolean).join(' ');
+  if (sent.kept || sent.elsewhere || sent.failed) notice(text);
+  else toast(text, 10000);
+}
 const restarred = new Set(); // collections dont des RAW ont changé d'étoiles depuis leur dernière ouverture dans Lightroom
 
 // Bandeau d'un shooting : la couverture, recadrable (voir frameCover).
 // La miniature posée en fond, déjà chargée, suit le même cadrage en attendant l'image nette.
 const heroHTML = s => `
     <section class="hero" ${s.cover ? `tabindex="0" aria-label="${tr('Couverture : faire glisser la photo, ou utiliser les flèches, pour la recadrer')}" style="background-image:url('${esc(url('t', s.cover, s.newest))}');background-position:${framing(s)}"` : ''}>
-      ${s.cover ? `<img src="${esc(url('v', s.cover, s.newest))}" alt="" draggable="false" style="object-position:${framing(s)}">
-      <span class="hint">${tr('Faire glisser la photo pour la recadrer')}</span>` : ''}
+      ${s.cover ? `<img src="${esc(url('v', s.cover, s.newest))}" alt="" draggable="false" style="object-position:${framing(s)}">` : ''}
       <div class="heroText">
         <h1><button class="rename" data-do="rename" title="${tr('Renommer cette collection')}">${esc(shownTitle(s))}</button></h1>
         <p>${esc([dateText(s), category(s)].filter(Boolean).join(', '))}</p>
       </div>
-      ${toLightroom(s) ? `<button class="btn inLr" data-do="lightroom">${tr('Ouvrir dans Lightroom')}</button>` : ''}
+      <div class="corner">
+        ${s.cover ? `<span class="hint">${tr('Faire glisser la photo pour la recadrer')}</span>` : ''}
+        ${toLightroom(s) ? `<button class="btn inLr" data-do="lightroom">${tr('Ouvrir dans Lightroom')}</button>` : ''}
+        ${toLightcraft(s) ? `<button class="btn inLc" data-do="lightcraft">${tr('Ouvrir dans LightCraft')}</button>` : ''}
+      </div>
     </section>`;
 
 function drawHero(s) {
@@ -1340,8 +1361,12 @@ function mark(change, photos = [S.shots[S.lb]]) {
   });
 }
 
-/** Des étoiles, de 0 à 5. `toggle` (un clic) : si elles y sont déjà, les enlever. */
-const rate = (n, photos, toggle) => mark({ stars: toggle && photos.every(p => p.stars === n) ? 0 : n }, photos);
+// Un même geste, touche ou clic, pose la marque puis l'enlève ; sur plusieurs photos, il ne l'enlève que si toutes l'ont déjà.
+// `toggle` faux (Maj : marquer, puis photo suivante) : une marque déjà là reste, on ne la verrait pas partir.
+/** Gardée (1), rejetée (2), à trier (0). */
+const flagAs = (flag, photos = [S.shots[S.lb]], toggle = true) => mark({ flag: toggle && photos.every(p => p.flag === flag) ? 0 : flag }, photos);
+/** Des étoiles, de 0 à 5. */
+const rate = (n, photos, toggle = true) => mark({ stars: toggle && photos.every(p => p.stars === n) ? 0 : n }, photos);
 
 // Lightroom a pu changer des étoiles pendant que cette page était affichée : seules ses photos sont relues, et rien ne bouge
 // autour, même photo ouverte ou sélection en cours.
@@ -1459,16 +1484,11 @@ function moveTile(key) {
   if (to) frame(to);
 }
 
-// Un bouton de la barre défait ce que toute la sélection a déjà ; une touche pose toujours son marquage (F bascule).
-function markGrid(what, toggle) {
+function markGrid(what) {
   const photos = gridTargets();
   if (!photos.length) return false;
-  if (what === 'f') {
-    mark({ fav: !photos.every(p => p.fav) }, photos);
-  } else {
-    const flag = { p: 1, x: 2, u: 0 }[what];
-    mark({ flag: toggle && flag && photos.every(p => p.flag === flag) ? 0 : flag }, photos);
-  }
+  if (what === 'f') mark({ fav: !photos.every(p => p.fav) }, photos);
+  else flagAs({ p: 1, x: 2, u: 0 }[what], photos);
   return true;
 }
 
@@ -1681,6 +1701,7 @@ view.addEventListener('click', async e => {
   if (t.dataset.do === 'more') return moreMenu(e, toolsMenu());
   if (t.dataset.do === 'sort') return moreMenu(e, sortMenu());
   if (t.dataset.do === 'lightroom') return openLightroom(S.shoot);
+  if (t.dataset.do === 'lightcraft') return openLightcraft(S.shoot);
   if (t.dataset.do === 'rename') return openEdit('title');
   if (t.dataset.do === 'root') return $('#folder').click();
   if (t.dataset.do === 'retry') return route();
@@ -1865,19 +1886,19 @@ $('#selNone').onclick = clearSel;
 $('#selCopy').onclick = () => copyPhotos(S.list.filter(p => S.sel.has(p.key)));
 $('#selMore').onclick = e => moreMenu(e, selMenu());
 $('#toast').addEventListener('click', e => (e.currentTarget.hidden = true));
-$('#selFav').onclick = () => markGrid('f', true);
-$('#selKeep').onclick = () => markGrid('p', true);
-$('#selRej').onclick = () => markGrid('x', true);
+$('#selFav').onclick = () => markGrid('f');
+$('#selKeep').onclick = () => markGrid('p');
+$('#selRej').onclick = () => markGrid('x');
 for (const [box, photos] of [['#selStars', gridTargets], ['#lbStars', () => [S.shots[S.lb]]]]) {
   $(box).innerHTML = starButtons();
-  $(box).onclick = e => e.target.dataset.rate && rate(+e.target.dataset.rate, photos(), true);
+  $(box).onclick = e => e.target.dataset.rate && rate(+e.target.dataset.rate, photos());
 }
 
 // état lisible sans deviner : cœur plein quand c'est un favori, « Garder » en jaune plein, « Rejeter » en clair
 $('#lbFav').insertAdjacentHTML('afterbegin', `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${HEART_PATH}</svg>`);
 $('#lbFav').onclick = () => mark({ fav: !S.shots[S.lb].fav });
-$('#lbKeep').onclick = () => mark({ flag: S.shots[S.lb].flag === 1 ? 0 : 1 });
-$('#lbRej').onclick = () => mark({ flag: S.shots[S.lb].flag === 2 ? 0 : 2 });
+$('#lbKeep').onclick = () => flagAs(1);
+$('#lbRej').onclick = () => flagAs(2);
 for (const b of lb.querySelectorAll('[data-step]')) b.onclick = () => step(+b.dataset.step);
 $('#lbClose').onclick = closeLb;
 $('#lbAlt').onclick = toggleAlt;
@@ -1953,7 +1974,7 @@ function openMenu(at, items, from) {
     if (!b) return;
     ctx.hidePopover();
     const it = items[+b.dataset.i];
-    it.rate ? rate(+b.dataset.rate, it.rate, true) : it.run();
+    it.rate ? rate(+b.dataset.rate, it.rate) : it.run();
   };
   ctxRated = items.find(it => it.rate)?.rate;
   if (ctxRated) paintStars(ctx, ctxRated.every(p => p.stars === ctxRated[0].stars) ? ctxRated[0].stars : 0);
@@ -1993,7 +2014,7 @@ ctx.addEventListener('keydown', e => {
     const n = digit(e);
     if (n <= 5 && ctxRated) {
       ctx.hidePopover();
-      rate(+n, ctxRated); // comme hors du menu : la touche pose, 0 enlève ; seul un second clic enlève aussi
+      rate(+n, ctxRated);
     } else buttons.find(b => b.dataset.key === e.key.toLowerCase())?.click();
   }
 });
@@ -2006,8 +2027,8 @@ function tileMenu(at, tile) {
   const items = [
     ...(one ? [] : [{ note: tr`${count(photos.length, 'photo')} sélectionnées` }, openSelItem()]),
     { text: all(q => q.fav) ? 'Retirer des favoris' : 'Favori', key: 'f', run: () => mark({ fav: !all(q => q.fav) }, photos) },
-    { text: 'Garder', key: 'p', run: () => mark({ flag: 1 }, photos), disabled: all(q => q.flag === 1) },
-    { text: 'Rejeter', key: 'x', run: () => mark({ flag: 2 }, photos), disabled: all(q => q.flag === 2) },
+    { text: all(q => q.flag === 1) ? 'Ne plus garder' : 'Garder', key: 'p', run: () => flagAs(1, photos) },
+    { text: all(q => q.flag === 2) ? 'Ne plus rejeter' : 'Rejeter', key: 'x', run: () => flagAs(2, photos) },
     { text: 'Enlever la marque', key: 'u', run: () => mark({ flag: 0 }, photos), disabled: all(q => !q.flag) },
     { rate: photos },
     '-',
@@ -2061,6 +2082,7 @@ function toolsMenu() {
       { text: 'Modifier le titre, la catégorie…', run: () => openEdit() },
       { text: 'Montrer le dossier dans l’explorateur', run: () => call('reveal', { rel: s.rel }).catch(() => {}) },
       ...(toLightroom(s) ? [{ text: 'Ouvrir dans Lightroom', run: () => openLightroom(s) }] : []),
+      ...(toLightcraft(s) ? [{ text: 'Ouvrir dans LightCraft', run: () => openLightcraft(s) }] : []),
       '-'] : []),
     HELP,
   ];
@@ -2129,12 +2151,19 @@ lb.addEventListener('wheel', e => {
 }, { passive: false });
 // photo entière ↔ 100 % (au moins ×2) au point visé
 const toggleZoom = at => zoomAt(Z.z > 1 ? 1 : Math.max(2, pixelZoom()), at);
-stage.addEventListener('dblclick', e => {
-  if (e.target === lbImg) toggleZoom(e);
+// Un clic sur la photo zoome, le suivant revient à la photo entière. Ne comptent pas : le second d'un double-clic (il déferait le
+// premier), la fin d'un glissement, et le clic qui ne fait que fermer un menu.
+let press = null; // où le bouton de la souris s'est enfoncé, tant que ce peut être un clic
+stage.addEventListener('pointerdown', e => (press = ctx.matches(':popover-open') ? null : { x: e.clientX, y: e.clientY }));
+stage.addEventListener('pointermove', e => {
+  if (press && e.buttons && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 4) press = null;
+});
+stage.addEventListener('click', e => {
+  if (e.target === lbImg && press && e.detail < 2) toggleZoom(e);
 });
 stage.addEventListener('pointermove', e => (pointer = { clientX: e.clientX, clientY: e.clientY }));
 stage.addEventListener('pointerleave', () => (pointer = null));
-// Espace : comme le double-clic, sous le pointeur, ou au centre s'il n'est pas sur la photo
+// Espace : comme le clic, sous le pointeur, ou au centre s'il n'est pas sur la photo
 function spaceZoom() {
   const r = stage.getBoundingClientRect();
   toggleZoom(pointer ?? { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
@@ -2188,7 +2217,7 @@ addEventListener('keydown', e => {
     if (!(digit(e) <= 5)) return toast(KEYS);
     e.preventDefault();
     if (lb.hidden) return rateGrid(+digit(e));
-    rate(+digit(e), [S.shots[S.lb]]);
+    rate(+digit(e), [S.shots[S.lb]], !e.shiftKey);
     if (e.shiftKey) step(1);
   } else if (!lb.hidden) {
     const actions = {
@@ -2202,8 +2231,8 @@ addEventListener('keydown', e => {
       d: startShow,
       escape: closeLb,
       f: () => mark({ fav: !S.shots[S.lb].fav }),
-      p: () => mark({ flag: 1 }),
-      x: () => mark({ flag: 2 }),
+      p: () => flagAs(1, undefined, !e.shiftKey),
+      x: () => flagAs(2, undefined, !e.shiftKey),
       u: () => mark({ flag: 0 }),
       ' ': spaceZoom,
       z: spaceZoom, // comme dans les autres logiciels

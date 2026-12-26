@@ -43,10 +43,10 @@ dès la première, ceux d'export sont ouverts d'office pour qui a déjà trié d
 |---|---|
 | Photo suivante / précédente | `→` `←` |
 | Favori | `F` |
-| Garder / Rejeter / Enlever la marque | `P` `X` `U` |
-| Étoiles, les enlever | `1` à `5`, `0` |
+| Garder / Rejeter (la même touche l'enlève) / Enlever la marque | `P` `X` `U` |
+| Étoiles (la même touche les enlève), aucune étoile | `1` à `5`, `0` |
 | Marquer puis passer à la suivante | `Maj`+`P` `Maj`+`X` `Maj`+`U` `Maj`+`F` `Maj`+`0` à `5` |
-| Zoom | molette, double-clic, glisser, `Espace` ou `Z` (sous le pointeur) |
+| Zoom, photo entière | clic sur la photo, `Espace` ou `Z` (sous le pointeur) ; molette, glisser |
 | Rafale suivante / précédente | `↓` `↑` |
 | Garder cette photo, rejeter le reste de la rafale | `G` |
 | Annuler le dernier geste (dans la grille aussi) | `Ctrl`+`Z` |
@@ -80,6 +80,12 @@ que les photos affichées par les filtres en cours. Dans « Gardées », pour un
 l'ouverture de Passevue. Un geste sur plusieurs photos affiche aussi un message avec un bouton « Annuler », pendant 10 secondes ou
 jusqu'au geste suivant. Une photo triée depuis dans une autre fenêtre de Passevue garde ce tri, et des étoiles changées depuis dans Lightroom restent. Il n'y a pas de « Rétablir », et les
 titres, catégories et couvertures ne s'annulent pas. Dans un champ de texte, `Ctrl`+`Z` annule la frappe, comme partout.
+
+`P`, `X`, `F` et `1` à `5` marchent dans les deux sens : un second appui sur la même touche enlève la marque. Sur une sélection, il ne
+l'enlève que si toutes les photos l'ont déjà ; sinon il la donne à toutes. `Maj`+`P`, `X` ou `1` à `5`, qui passe à la photo suivante, n'enlève
+jamais : repasser sur une photo déjà gardée la laisse gardée.
+
+Un clic sur la photo agrandit l'endroit visé, un second revient à la photo entière. Agrandie, la glisser la déplace.
 
 Tenir une touche fait défiler avec les flèches ; un geste (`P`, `G`, `F`…) ne se fait qu'une fois par appui.
 `→` sur la dernière photo dit où en est le tri (« Dernière photo : 30 gardées, 12 à trier. »). `T` et `6` à `9`, qui marquent dans
@@ -253,10 +259,29 @@ n'apparaît que si Lightroom ou Lightroom Classic est installé. Si les deux le 
 - Fermé au départ, Lightroom s'est ouvert une fois sur onze sans le dossier : cliquer de nouveau. Un clic pendant qu'il se ferme n'ouvre rien.
 - Lightroom Classic reçoit le même dossier, mais ce qu'il en fait **n'a pas été essayé**.
 
+## Ouvrir une collection dans LightCraft
+
+« Ouvrir dans LightCraft », sous le bouton de Lightroom et dans « Plus », montre la collection et ses étoiles dans LightCraft, le
+logiciel libre d'ArtCraft. Le bouton n'apparaît que si LightCraft est installé. Il range ses photos dans une photothèque :
+celles qu'il n'a pas encore y sont ajoutées là où elles sont, sans copie. Ce qui suit vaut pour LightCraft 0.24.
+
+- LightCraft ne lit les étoiles d'un `.xmp` que la première fois qu'il voit la photo, même en parcourant son dossier dans « Local ».
+  Passevue lui donne les nouvelles à chaque clic sur le bouton, et seulement à ce moment-là. Les retouches faites dans LightCraft ne
+  changent pas.
+- Des étoiles données dans LightCraft y restent, même si Passevue en a d'autres ; elle dit combien de photos sont dans ce cas.
+- **LightCraft doit être fermé** : sa photothèque ne s'ouvre qu'une fois à la fois. Sinon, Passevue demande de le fermer et de recliquer.
+- Une photo enlevée de LightCraft n'y revient pas.
+- Une collection déplacée ou renommée depuis son ajout y est retrouvée à sa nouvelle place, retouches comprises. Si l'autre
+  dossier existe toujours, LightCraft garde ses photos là-bas et n'ajoute pas les mêmes ici ; Passevue le dit.
+- Une photo sans RAW s'ouvre aussi, mais sans les étoiles données dans Passevue, qui ne sont que là.
+- Dans l'autre sens, une étoile donnée dans LightCraft n'arrive dans Passevue que s'il est réglé pour écrire les `.xmp` de lui-même.
+- À sa toute première ouverture, sans photothèque, une collection de plus de 2 000 photos environ y entre par dossiers entiers.
+- Réglé pour demander sa photothèque au démarrage, il peut en ouvrir une autre que celle qui a reçu les étoiles : la dernière ouverte.
+
 ## Étoiles et Lightroom
 
 De 0 à 5 étoiles, comme dans Lightroom : touches `1` à `5`, `0` pour les enlever (avec `Maj` : puis photo suivante), ou un clic
-sur les étoiles de la photo ouverte, de la barre de sélection ou du clic droit ; recliquer la même les enlève. `Ctrl`+`Z` annule.
+sur les étoiles de la photo ouverte, de la barre de sélection ou du clic droit ; la même touche ou le même clic une seconde fois les enlève. `Ctrl`+`Z` annule.
 Elles ne changent ni « Gardée », ni « Rejetée », ni « Favori », et l'inverse.
 
 Elles sont dans le fichier `.xmp` de même nom, à côté du RAW, le même que celui de Lightroom : il n'y a rien à copier ni à exporter.

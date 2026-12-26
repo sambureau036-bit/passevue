@@ -193,6 +193,50 @@ async function scenario() {
     await app.touche('Escape');
     assert.deepEqual(marques(), TRI);
   });
+  await fait('la même touche enlève ce qu’elle a posé (P, X), photo ouverte et sélection ; avec Maj, elle laisse', async () => {
+    await onglet('raws');
+    await app.ev('openLb(6)');
+    const photo = () => app.ev('[S.shoot.raws[6].flag, S.shoot.raws[6].stars]');
+    for (const [k, pose] of [['p', [1, 0]], ['x', [2, 0]]]) {
+      await app.touche(k);
+      assert.deepEqual(await photo(), pose, k);
+      await app.touche(k);
+      assert.deepEqual(await photo(), [0, 0], `${k}, une seconde fois`);
+    }
+    await app.touche('p');
+    await app.touche('p', { shift: true });
+    assert.deepEqual([await photo(), await app.ev('S.lb')], [[1, 0], 7], 'Maj+P sur une gardée : elle le reste');
+    await app.touche('Escape');
+    await app.ev('[6, 7].forEach(i => toggleSel(i))'); // l'une gardée, l'autre non : d'abord toutes les deux
+    await app.touche('p');
+    assert.deepEqual(await app.ev('S.list.slice(6).map(p => p.flag)'), [1, 1]);
+    await app.touche('p');
+    assert.deepEqual(await app.ev('S.list.slice(6).map(p => p.flag)'), [0, 0]);
+    await enregistre();
+    await app.touche('Escape');
+    assert.deepEqual(marques(), TRI);
+  });
+  await fait('photo ouverte : un clic zoome, un second revient ; ni un double-clic, ni un glissement, ni un menu qui se ferme ne le défont', async () => {
+    await app.ev('openLb(6)');
+    await sleep(700); // au-delà du double-clic qui aurait ouvert la photo
+    const agrandie = () => app.ev('Z.z > 1'), milieu = await app.ev(`(() => { const r = stage.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await app.clic(milieu);
+    assert.equal(await agrandie(), true);
+    await app.clic(milieu);
+    assert.equal(await agrandie(), false);
+    await app.clic(milieu, { double: 110 });
+    assert.equal(await agrandie(), true, 'double-clic : agrandie, et elle le reste');
+    const souris = (type, dx) => app.send('Input.dispatchMouseEvent', { type, x: milieu.x + dx, y: milieu.y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: type === 'mouseMoved' ? 0 : 1 });
+    await souris('mousePressed', 0);
+    for (const dx of [20, 40]) await souris('mouseMoved', dx);
+    await souris('mouseReleased', 40);
+    assert.equal(await agrandie(), true, 'glisser ne fait que déplacer');
+    await app.touche(' ');
+    await app.ev(`openMenu({ x: 40, y: 40 }, lbMenu(), lb)`);
+    await app.clic(milieu);
+    assert.deepEqual([await agrandie(), await app.ev(`ctx.matches(':popover-open')`)], [false, false]);
+    await app.touche('Escape');
+  });
   await fait('filtrer', async () => {
     await onglet('raws');
     for (const [filtre, n] of [['kept', 2], ['rejected', 3], ['todo', 3], ['favs', 1], ['all', 8]]) {
@@ -556,6 +600,38 @@ async function scenario() {
       await retour();
     }
   });
+  await fait('« Ouvrir dans LightCraft » : le bouton et « Plus », seulement s’il est installé ; ce que dit chaque réponse', async () => {
+    // LightCraft lui-même n'est pas lancé : la commande est remplacée par sa réponse
+    await app.ev(`{ window.vraiCall = call; window.ouvertes = []; window.reponse = { running: false, rated: 0, kept: 0, elsewhere: 0, failed: false };
+      call = (n, a) => n === 'open_lightcraft' ? (ouvertes.push(a.rel), Promise.resolve(reponse)) : vraiCall(n, a);
+      S.shoot.lightcraft = false; drawHero(S.shoot); scrollTo(0, 0); }`);
+    const message = () => app.ev(`document.querySelector('#toast').firstChild.data`);
+    const ouvre = tr('La collection s’ouvre dans LightCraft…');
+    const clique = async (reponse, attendu) => {
+      await app.ev(`Object.assign(reponse, { running: false, rated: 0, kept: 0, elsewhere: 0, failed: false }, ${JSON.stringify(reponse)}); ouvertes.length = 0`);
+      await app.clic('.hero .inLc');
+      await app.jusqu('ouvertes.length === 1');
+      assert.equal(await message(), attendu);
+    };
+    try {
+      assert.equal(await app.ev(`!!document.querySelector('.inLc') || toolsMenu().some(m => m.text === 'Ouvrir dans LightCraft')`), false);
+      await app.ev('S.shoot.lightcraft = S.shoot.lightroom = true; drawHero(S.shoot)');
+      await image('ouvrir-lightcraft');
+      await clique({}, ouvre);
+      await clique({ rated: 1 }, `${ouvre} ${tr`Étoiles mises à jour : ${'1 photo'}.`}`);
+      await clique({ kept: 1 }, `${ouvre} ${tr`D’autres étoiles ont été données dans LightCraft, et y restent : ${'1 photo'}.`}`);
+      await clique({ elsewhere: 1 }, `${ouvre} ${tr`LightCraft a déjà les mêmes photos dans un autre dossier, et ne les ajoute pas ici : ${'1 photo'}.`}`);
+      await clique({ failed: true }, `${ouvre} ${tr('Les étoiles des photos qu’il a déjà n’ont pas pu être mises à jour.')}`);
+      await clique({ running: true }, tr('LightCraft est déjà ouvert et ne peut rien recevoir. Fermez-le, puis cliquez de nouveau : la collection et ses étoiles s’y ouvriront.'));
+      await app.clic('.tools .plus');
+      await app.ev(`[...ctx.querySelectorAll('button')].find(b => b.textContent === ${JSON.stringify(tr('Ouvrir dans LightCraft'))}).click()`);
+      await app.jusqu('ouvertes.length === 2');
+      assert.deepEqual(await app.ev('ouvertes'), ['plage', 'plage']);
+    } finally {
+      await app.ev(`call = vraiCall; document.querySelector('#toast').hidden = true`);
+      await retour();
+    }
+  });
   await fait('« Trier par » : récentes, anciennes, étoiles ; retenu, suivi à la fermeture de la photo, favoris à part', async () => {
     const noms = () => app.ev('S.list.map(p => p.name)');
     const trie = async (texte, bouton = '.tools .sort') => {
@@ -624,13 +700,13 @@ async function scenario() {
     await app.clic('.lrFilter [data-stars="3"]');
     assert.equal(await app.ev('S.list.length'), 2);
     await app.ev('openLb(0)');
-    await app.touche('1');
-    await enregistre();
+    const etoiles = async k => { await app.touche(k); await enregistre(); return app.ev('S.shots[S.lb].stars'); };
+    assert.deepEqual([await etoiles('4'), await etoiles('4'), await etoiles('1')], [4, 0, 1], 'la même touche les enlève');
     await app.touche('Escape');
     assert.deepEqual(await app.ev('[S.list.map(p => p.name), document.activeElement.dataset.i]'), [['A0002'], '0']);
-    // la touche 3 pose trois étoiles, elle ne les enlève pas ; 0 les enlève
+    // au menu aussi, la même touche pose ses étoiles puis les enlève ; 0 les enlève
     const auMenu = async k => { await app.ev(`document.querySelector('.tile').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 }))`); await app.touche(k); await enregistre(); return app.ev(`[S.list[0].stars, ctx.matches(':popover-open')]`); };
-    assert.deepEqual([await auMenu('3'), await auMenu('0')], [[3, false], [0, false]]);
+    assert.deepEqual([await auMenu('5'), await auMenu('5'), await auMenu('4'), await auMenu('0')], [[5, false], [0, false], [4, false], [0, false]]);
     await app.clic('.tools .sort');
     await app.clic('.tools .plus');
     assert.deepEqual(await app.ev(`[ctx.matches(':popover-open'), !!ctx.querySelector('[role=menuitemradio]')]`), [true, false], '« Plus » remplace « Trier par »');
@@ -640,7 +716,7 @@ async function scenario() {
     await app.clic('.tools .plus');
     assert.equal(await app.ev(`ctx.querySelector('button').innerText.startsWith(${JSON.stringify(tr('Planche-contact…'))})`), true, 'le clic droit lui laisse aussi la place');
     await app.clic('.tools .plus');
-    for (let i = 0; i < 3; i++) await annule();
+    for (let i = 0; i < 8; i++) await annule();
     for (const n of [1, 2]) fs.rmSync(path.join(photos, `plage/A000${n}.xmp`), { force: true });
     await app.ev(`gestures.length = 0; dispatchEvent(new Event('focus'))`);
     await app.jusqu('inPage().every(p => !p.stars)');

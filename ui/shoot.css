@@ -34,10 +34,6 @@
 }
 .heroText .rename:focus-visible { outline-color: #fff; }
 .hero .hint {
-  position: absolute;
-  z-index: 1;
-  right: 22px;
-  bottom: 78px; /* au-dessus d'« Ouvrir dans Lightroom » */
   width: min-content;
   min-width: 152px;
   padding: 7px 14px;
@@ -49,12 +45,13 @@
   text-align: center;
   opacity: 0;
   transition: opacity .15s;
-  pointer-events: none;
 }
+/* l'indication, puis « Ouvrir dans… » ; entre eux, la photo se laisse toujours attraper */
+.hero .corner { position: absolute; z-index: 1; right: 22px; bottom: 28px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
 /* sur la photo, blanche ou noire : fond sombre, comme l'indication */
-.hero .inLr { position: absolute; z-index: 1; right: 22px; bottom: 28px; color: #fff; background: rgb(0 0 0 / .6); }
-.hero .inLr:hover { background: rgb(0 0 0 / .8); }
-.hero .inLr:focus-visible { outline-color: #fff; }
+.hero .corner .btn { pointer-events: auto; color: #fff; background: rgb(0 0 0 / .6); }
+.hero .corner .btn:hover { background: rgb(0 0 0 / .8); }
+.hero .corner .btn:focus-visible { outline-color: #fff; }
 .hero:hover .hint, .hero:focus-visible .hint { opacity: 1; }
 .hero.framing .hint { opacity: 0; }
 

@@ -296,18 +296,23 @@ fn program(command: &str) -> Option<PathBuf> {
 
 /// Ce que Windows lance pour ouvrir un fichier de cette classe : `HKEY_CLASSES_ROOT\<class>\shell\open\command`.
 fn open_command(class: &str) -> Option<String> {
+    const HKEY_CLASSES_ROOT: isize = 0x8000_0000_u32 as i32 as isize;
+    registry(HKEY_CLASSES_ROOT, &format!(r"{class}\shell\open\command"))
+}
+
+/// Le texte par défaut d'une clé du registre.
+pub fn registry(hive: isize, key: &str) -> Option<String> {
     #[link(name = "advapi32")]
     extern "system" {
         fn RegGetValueW(key: isize, sub: *const u16, value: *const u16, flags: u32, kind: *mut u32, data: *mut u16, size: *mut u32) -> i32;
     }
-    const HKEY_CLASSES_ROOT: isize = 0x8000_0000_u32 as i32 as isize;
     const RRF_RT_REG_SZ: u32 = 2; // du texte, toujours fini par un zéro
-    let sub: Vec<u16> = format!(r"{class}\shell\open\command").encode_utf16().chain([0]).collect();
+    let sub: Vec<u16> = key.encode_utf16().chain([0]).collect();
     let mut text = [0u16; 1024];
     let mut size = std::mem::size_of_val(&text) as u32;
     // SAFETY : `sub` finit par un zéro, et `size` dit la place de `text`, en octets
     let failed = unsafe {
-        RegGetValueW(HKEY_CLASSES_ROOT, sub.as_ptr(), std::ptr::null(), RRF_RT_REG_SZ, std::ptr::null_mut(), text.as_mut_ptr(), &mut size)
+        RegGetValueW(hive, sub.as_ptr(), std::ptr::null(), RRF_RT_REG_SZ, std::ptr::null_mut(), text.as_mut_ptr(), &mut size)
     };
     let len = text.iter().position(|c| *c == 0)?;
     (failed == 0).then(|| String::from_utf16_lossy(&text[..len]))

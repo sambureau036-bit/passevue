@@ -66,9 +66,9 @@ const montre = html => [...html.replace(/<!--[^]*?-->|<(script|style)[^]*?<\/\1>
   .map(m => (m[1] ?? m[2] ?? m[3]).trim());
 
 // noms propres, touches écrites pareil dans les deux langues, choix de la langue
-const PAREIL = new Set(['Passevue', 'Collections', 'Photos', 'Pages', 'Actions', 'Français', 'English', 'Ctrl', 'Tab', 'Lightroom', 'Classic', 'RAW', 'JPEG', 'HEIC', 'PNG', 'ISO', 'mm', 's', 'min', 'h', 'F5', 'F11']);
+const PAREIL = new Set(['Passevue', 'Collections', 'Photos', 'Pages', 'Actions', 'Français', 'English', 'Ctrl', 'Tab', 'Lightroom', 'Classic', 'LightCraft', 'RAW', 'JPEG', 'HEIC', 'PNG', 'ISO', 'mm', 's', 'min', 'h', 'F5', 'F11']);
 // ce qui n'arrive jamais à l'écran, et les mois des titres (voir dated, app.js)
-const MUETS = /^(copier des fichiers dans le presse-papiers : Windows seulement|aucune liste de photos|photos|février|août|décembre|System Volume Information|Photoshop|Rating|Description|Escape|Enter|Digit)$/;
+const MUETS = /^(copier des fichiers dans le presse-papiers : Windows seulement|aucune liste de photos|photos|février|août|décembre|System Volume Information|Pictures|photo\.rate|Photoshop|Rating|Description|Escape|Enter|Digit)$/;
 const mots = t => t.replace(/\{\d\}|&\w+;/g, ' ').match(/[\p{L}\d]+/gu)?.filter(m => m.length > 1 && /\p{L}/u.test(m) && !PAREIL.has(m)) ?? [];
 const FRANCAIS = /[àâçéèêëîïôùûœÀÉÈ«»’…]|\b(le|la|les|des|du|une?|et|sur|dans|pas|est|photo|photos|Rien|Tout)\b|^[A-ZÀ-Ü][a-zà-ÿ]{2,}( |$)/; // ou un mot qui commence comme un titre
 

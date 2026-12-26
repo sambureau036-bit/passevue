@@ -2,6 +2,7 @@
 //! Planche : galerie photo locale par shooting. Le dossier photo n'est que lu, sauf par `import`, qui y ajoute des fichiers.
 
 mod import;
+mod lightcraft;
 mod lightroom;
 mod raw;
 mod scan;
@@ -568,6 +569,8 @@ struct ShootOut {
     videos: Vec<scan::Video>,
     /// Lightroom ou Lightroom Classic est installé : la page propose d'y ouvrir la collection.
     lightroom: bool,
+    /// LightCraft est installé : même chose.
+    lightcraft: bool,
 }
 
 #[tauri::command(async)]
@@ -586,7 +589,8 @@ fn get_shoot(rel: String) -> Result<ShootOut, String> {
     let shows = |p: &&P, cover: &String| p.photo.src == *cover || p.photo.files.get("boitier") == Some(cover);
     let cover = card.cover.as_ref().and_then(|c| exports.iter().chain(&raws).find(|p| shows(p, c)));
     card.cover_ratio = cover.map(|p| p.w as f32 / p.h as f32);
-    Ok(ShootOut { exports, raws, videos: s.videos.clone(), lightroom: lightroom::installed().iter().any(Option::is_some), card })
+    let lightroom = lightroom::installed().iter().any(Option::is_some);
+    Ok(ShootOut { exports, raws, videos: s.videos.clone(), lightroom, lightcraft: lightcraft::installed().is_some(), card })
 }
 
 /// Les favoris, shooting par shooting, du plus récent au plus ancien. Un RAW favori qui a une photo finie se montre
@@ -872,6 +876,29 @@ fn open_lightroom(rel: String) -> Result<Sent, String> {
         .spawn()
         .map_err(|e| format!("Lightroom ne s'est pas ouvert. ({e})"))?;
     Ok(Sent { classic, running: running[classic as usize], folder, elsewhere })
+}
+
+/// Ouvre les RAW d'une collection dans LightCraft, ou ses photos si elle n'en a pas, avec leurs étoiles.
+/// shortcut: les étoiles d'une photo sans RAW, gardées dans state.json, ne partent pas
+#[tauri::command(async)]
+fn open_lightcraft(rel: String) -> Result<lightcraft::Opened, String> {
+    let root = root()?;
+    let shoots = rescan().1;
+    let s = shoots.iter().find(|s| s.rel == rel).ok_or("Cette collection n'existe plus : son dossier a été déplacé, renommé ou supprimé.")?;
+    let photos = if s.raws.is_empty() { &s.exports } else { &s.raws };
+    let folders = Folders::of(&root, photos.iter());
+    let shown: Vec<_> = photos
+        .iter()
+        .filter(|p| !p.online) // l'ajouter ferait télécharger tout le fichier
+        .map(|p| match p.files.get("raw") {
+            Some(raw) => (root.join(raw), note(&root, &folders, raw).map(|n| n.stars)),
+            None => (root.join(&p.src), None),
+        })
+        .collect();
+    if shown.is_empty() {
+        return Err("Cette collection n'a pas de photo à ouvrir dans LightCraft.".into());
+    }
+    lightcraft::open(&app().data, &root.join(&s.rel), &shown)
 }
 
 /// Un programme de ce nom, à la majuscule près, tourne en ce moment.
@@ -1451,6 +1478,7 @@ fn main() {
             get_notes,
             lightroom_open,
             open_lightroom,
+            open_lightcraft,
             set_shoot,
             pick_folder,
             set_root,

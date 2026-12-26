@@ -165,7 +165,7 @@ html:has(#lb.slideshow) { background: #000; scrollbar-gutter: auto; }
 
 /* la photo zoomée déborde de la scène, jusqu'aux bords de #lb */
 .stage { position: relative; grid-area: 2 / 1 / auto / -1; min-height: 0; }
-#lbImg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; will-change: transform; }
+#lbImg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; will-change: transform; cursor: zoom-in; }
 .zoomed #lbImg { cursor: grab; }
 .zoomed #lbImg:active { cursor: grabbing; }
 /* flèches : le bouton rond seul s'estompe, un ancêtre transparent casserait son verre */
@@ -179,6 +179,7 @@ html:has(#lb.slideshow) { background: #000; scrollbar-gutter: auto; }
 /* diaporama : la photo seule, sur du noir, d'un bord à l'autre (sans les capsules, la scène prend toute la hauteur) */
 #lb.slideshow { background: #000; }
 #lb.slideshow .lbBar, #lb.slideshow .nav { display: none; }
+.slideshow #lbImg { cursor: default; }
 #lb.slideshow.idle, #lb.slideshow.idle * { cursor: none; }
 
 /* Boîtes de dialogue : opaques, on y lit et on y écrit */
