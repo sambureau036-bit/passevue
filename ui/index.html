@@ -4,96 +4,169 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Passevue</title>
-  <link rel="preload" href="polices/figtree.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="polices/source-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="home.css">
   <link rel="stylesheet" href="shoot.css">
   <link rel="stylesheet" href="overlay.css">
   <link rel="stylesheet" href="import.css">
-  <!-- thème posé avant le premier rendu (sinon : un instant en clair avant de passer en sombre) -->
-  <script>document.documentElement.dataset.theme = localStorage.theme || '';</script>
+  <!-- thème posé avant le premier rendu (sinon : un instant dans l'autre). Sombre d'origine ; qui n'avait rien choisi avant les
+       codes de Lightroom y passe une fois (voir setTheme, app.js) -->
+  <script>document.documentElement.dataset.theme = localStorage.look ? localStorage.theme ?? 'dark' : localStorage.theme || 'dark';</script>
 </head>
 <body data-view="home">
-  <!-- icônes : <svg class="ic"><use href="#i-plus"/></svg> -->
+  <!-- icônes, dessinées pour Passevue : <svg class="ic"><use href="#i-plus"/></svg> -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5.5v13M5.5 12h13"/></symbol>
     <symbol id="i-prev" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
     <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+    <symbol id="i-forward" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M9.6 9.6c0-1.4 1-2.4 2.4-2.4s2.4.9 2.4 2.2c0 1.7-2.4 1.9-2.4 3.8M12 16.4v.2"/></symbol>
     <symbol id="i-reglages" viewBox="0 0 24 24"><path d="M4 7h8.8M17.2 7H20M4 17h2.8M11.2 17H20"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></symbol>
+    <symbol id="i-albums" viewBox="0 0 24 24"><path d="M6.5 7.5V5h14v11H18"/><rect x="3.5" y="7.5" width="14.5" height="11.5" rx="1"/><path d="M4 16l4-3.6 3 2.6 3-3.2 4 3.8"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5.5h16l-6.2 7.2v6l-3.6-2v-4z"/></symbol>
+    <symbol id="i-rows" viewBox="0 0 24 24"><rect x="3.5" y="5" width="10" height="6" rx=".6"/><rect x="15.5" y="5" width="5" height="6" rx=".6"/><rect x="3.5" y="13" width="5" height="6" rx=".6"/><rect x="10.5" y="13" width="10" height="6" rx=".6"/></symbol>
+    <symbol id="i-squares" viewBox="0 0 24 24"><path d="M4.5 4.5h6v6h-6zM13.5 4.5h6v6h-6zM4.5 13.5h6v6h-6zM13.5 13.5h6v6h-6z"/></symbol>
+    <symbol id="i-sort" viewBox="0 0 24 24"><path d="M4 7h10M4 12h7M4 17h4M17.5 6v12M14.5 15l3 3 3-3"/></symbol>
+    <symbol id="i-dots" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="5.5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18.5" cy="12" r="1.7"/></g></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-kept" viewBox="0 0 24 24"><path d="M5 21V4h14.5v11H5M9 9.4l2.3 2.3L15.6 7"/></symbol>
+    <!-- la marque posée : drapeau plein, à ne pas confondre avec celui d'une photo rejetée -->
+    <symbol id="i-keptOn" viewBox="0 0 24 24"><path d="M5 21V4h14.5v11H5" fill="currentColor"/><path d="M8.6 9.4l2.5 2.5L16 6.8" style="stroke: var(--tick, #1b1b1b)"/></symbol>
+    <symbol id="i-rejected" viewBox="0 0 24 24"><path d="M5 21V4h14.5v11H5M9.6 6.9l5.2 5.2M14.8 6.9l-5.2 5.2"/></symbol>
+    <symbol id="i-todo" viewBox="0 0 24 24"><path d="M5 21V4h14.5v11H5" stroke-dasharray="2.6 2.4"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.8C9 18.4 2.8 14 2.8 8.9c0-3 2.2-5.1 4.9-5.1 1.8 0 3.4 1 4.3 2.5.9-1.5 2.5-2.5 4.3-2.5 2.7 0 4.9 2.1 4.9 5.1 0 5.1-6.2 9.5-9.2 11.9z"/></symbol>
+    <symbol id="i-burst" viewBox="0 0 24 24"><path d="M8.5 5h12v9M6 8h12v9"/><rect x="3.5" y="11" width="12" height="8.5" rx=".8"/><path d="M6.8 15.3l2 2 3.4-3.9"/></symbol>
+    <symbol id="i-film" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="9" rx=".8"/><path d="M3.5 17h4v3h-4zM10 17h4v3h-4zM16.5 17h4v3h-4z"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M12 11v5.4M12 7.6v.2"/></symbol>
   </svg>
   <header class="bar">
-    <div class="capsule glass">
-      <a class="brand" href="#/"><img src="logo.svg" alt="" width="28" height="28">Passevue</a>
-      <nav class="places" aria-label="Pages">
+    <div class="barLeft">
+      <a class="brand" href="#/" aria-label="Passevue"><img src="logo.svg" alt="" width="22" height="22"><span>Passevue</span></a>
+      <button class="tool" id="goBack" aria-label="Retour" title="Retour (Alt+←)"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg></button>
+      <button class="tool" id="goOn" aria-label="Avancer" title="Avancer (Alt+→)"><svg class="ic" aria-hidden="true"><use href="#i-forward"/></svg></button>
+      <nav class="places seg" aria-label="Pages">
         <a href="#/" data-place="home">Collections</a>
         <a href="#/favoris" data-place="favs">Favoris</a>
       </nav>
     </div>
-    <span class="spacer"></span>
-    <input id="q" class="glass" type="search" placeholder="Rechercher une collection" aria-label="Rechercher une collection">
-    <!-- accueil seulement -->
-    <a class="btn primary" id="newBtn" href="#/importer" title="Importer des photos depuis une carte SD dans un nouveau dossier"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span>Nouvelle collection</span></a>
-    <div class="capsule glass">
-      <button class="btn" id="setBtn" aria-label="Réglages" title="Réglages"><svg class="ic" aria-hidden="true"><use href="#i-reglages"/></svg></button>
-    </div>
+    <label class="search"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input id="q" type="search" placeholder="Rechercher une collection" aria-label="Rechercher une collection"></label>
+    <span class="right">
+      <button class="tool" id="helpBtn" aria-label="Aide et touches" title="Aide et touches (?)"><svg class="ic" aria-hidden="true"><use href="#i-help"/></svg></button>
+      <button class="tool" id="setBtn" aria-label="Réglages" title="Réglages"><svg class="ic" aria-hidden="true"><use href="#i-reglages"/></svg></button>
+    </span>
   </header>
+
+  <!-- la bande d'outils : ce qu'elle ouvre à côté d'elle (voir drawPanels) -->
+  <nav id="strip" aria-label="Panneaux">
+    <a class="tool add" href="#/importer" aria-label="Nouvelle collection" title="Nouvelle collection : importer des photos depuis une carte SD dans un nouveau dossier"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg></a>
+    <span class="sep" aria-hidden="true"></span>
+    <button class="tool" data-panel="albums" aria-label="Panneau Collections" title="Panneau Collections"><svg class="ic" aria-hidden="true"><use href="#i-albums"/></svg></button>
+    <button class="tool" data-panel="filters" aria-label="Panneau Filtres" title="Panneau Filtres"><svg class="ic" aria-hidden="true"><use href="#i-filter"/></svg></button>
+  </nav>
+
+  <aside id="panel" aria-label="Panneau">
+    <section id="albums">
+      <header><h2>Collections</h2><span id="albumCount"></span></header>
+      <label class="search"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input id="albumFind" type="search" placeholder="Filtrer la liste" aria-label="Filtrer la liste des collections"></label>
+      <nav id="albumList" aria-label="Collections"></nav>
+    </section>
+    <section id="filters">
+      <header><h2>Filtres</h2><button class="link" data-do="noFilters">Effacer</button></header>
+      <div id="filterList"></div>
+    </section>
+  </aside>
 
   <div id="view"></div>
 
-  <div id="selbar" class="glass" hidden>
-    <span id="selCount"></span>
-    <button id="selRej" title="Rejeter (X) : une simple marque, le fichier n'est pas supprimé">Rejeter</button>
-    <button id="selFav" title="Favori (F)">Favori</button>
-    <button id="selKeep" title="Garder (P)">Garder</button>
-    <span id="selStars" class="stars" role="group" aria-label="Étoiles"></span>
-    <span class="sep" aria-hidden="true"></span>
-    <button id="selCopy" title="Ou Ctrl+C : les photos dans le presse-papiers, à coller ailleurs avec Ctrl+V">Copier vers un dossier…</button>
-    <button id="selMore" class="plus" popovertarget="ctx" aria-haspopup="menu">Plus</button>
-    <button id="selAll" title="Ctrl+A">Tout sélectionner</button>
-    <button id="selNone" title="Échap">Désélectionner</button>
-  </div>
+  <!-- la barre du bas : la même sur toutes les pages, ce qui n'y sert pas s'y éteint -->
+  <footer id="dock" class="tools">
+    <div class="dockLeft">
+      <span class="modes" role="group" aria-label="Présentation">
+        <button class="tool" data-mode="photo" aria-label="Grille de photos" title="Grille de photos : chacune à ses proportions"><svg class="ic" aria-hidden="true"><use href="#i-rows"/></svg></button>
+        <button class="tool" data-mode="square" aria-label="Grille carrée" title="Grille carrée : le nom, le format et les marques autour de la photo"><svg class="ic" aria-hidden="true"><use href="#i-squares"/></svg></button>
+      </span>
+      <button class="tool sort" data-do="sort" popovertarget="ctx" aria-haspopup="menu"><svg class="ic" aria-hidden="true"><use href="#i-sort"/></svg><span id="sortName"></span></button>
+      <span id="shown"><span id="shownCount"></span><button class="link" data-do="noFilters">Effacer les filtres</button></span>
+      <span id="picked"><span id="selCount"></span><button class="tool" id="selNone" aria-label="Désélectionner" title="Désélectionner (Échap)"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button></span>
+    </div>
+    <div id="selbar" role="group" aria-label="Photos sélectionnées" inert>
+      <button class="tool" id="selRej" aria-label="Rejeter" title="Rejeter (X) : une simple marque, le fichier n'est pas supprimé"><svg class="ic" aria-hidden="true"><use href="#i-rejected"/></svg></button>
+      <button class="tool" id="selKeep" aria-label="Garder" title="Garder (P)"><svg class="ic" aria-hidden="true"><use href="#i-kept"/></svg></button>
+      <span id="selStars" class="stars" role="group" aria-label="Étoiles"></span>
+      <button class="tool" id="selFav" aria-label="Favori" title="Favori (F)"><svg class="ic" aria-hidden="true"><use href="#i-heart"/></svg></button>
+      <button class="btn" id="selCopy" title="Copier vers un dossier. Ou Ctrl+C : les photos dans le presse-papiers, à coller ailleurs avec Ctrl+V">Copier…</button>
+      <button class="tool" id="selMore" popovertarget="ctx" aria-haspopup="menu" aria-label="Autres gestes sur la sélection" title="Autres gestes sur la sélection"><svg class="ic" aria-hidden="true"><use href="#i-dots"/></svg></button>
+    </div>
+    <!-- page d'import (voir import.js) -->
+    <div id="impbar" hidden>
+      <span id="impCount" role="status"></span>
+      <button class="btn" data-imp="none">Tout décocher</button>
+      <button class="btn primary" data-imp="import">Importer…</button>
+    </div>
+    <div class="dockRight">
+      <label class="size" title="Taille des miniatures"><svg class="ic small" aria-hidden="true"><use href="#i-squares"/></svg><input id="size" type="range" aria-label="Taille des miniatures" min="120" max="520" step="10"><svg class="ic" aria-hidden="true"><use href="#i-squares"/></svg></label>
+      <button class="tool plus" data-do="more" popovertarget="ctx" aria-haspopup="menu" aria-label="Plus" title="Plus"><svg class="ic" aria-hidden="true"><use href="#i-dots"/></svg></button>
+    </div>
+  </footer>
 
-  <p id="pill" class="glass" hidden></p>
-  <p id="busy" class="glass" hidden>Lecture du dossier…</p>
-  <p id="toast" class="glass" hidden></p>
+  <p id="pill" hidden></p>
+  <p id="busy" hidden>Lecture du dossier…</p>
+  <p id="toast" hidden></p>
   <!-- pour les lecteurs d'écran, toujours là : Windows n'annonce pas un message qui était caché. L'un dit où l'on en est, l'autre les messages -->
   <p id="said" class="unseen" role="status"></p>
   <p id="saidToast" class="unseen" role="status"></p>
-  <menu id="ctx" class="glass" popover role="menu" aria-label="Actions"></menu>
+  <menu id="ctx" popover role="menu" aria-label="Actions"></menu>
 
-  <div id="lb" role="dialog" aria-label="Photo ouverte" tabindex="-1" hidden>
-    <div class="lbBar">
-      <p id="lbName" class="glass" title="I : vitesse, ouverture, ISO, focale"></p>
-      <div id="lbSide" class="glass">
-        <button id="lbAlt" aria-pressed="false" hidden title="La même photo avant ou après retouche, au même zoom (R)">Voir le RAW <kbd>R</kbd></button>
-        <button id="lbMore" class="plus" popovertarget="ctx" aria-haspopup="menu" title="Ou clic droit sur la photo">Plus</button>
-        <button id="lbClose" title="Fermer (Échap)">Fermer <kbd>Échap</kbd></button>
-      </div>
-      <p id="lbHelp" role="status" hidden></p>
-      <!-- toujours les mêmes boutons, à la même place d'une photo à l'autre -->
-      <div id="lbDock" class="glass">
-        <button data-step="-1" aria-label="Photo précédente" title="Photo précédente (←)"><svg class="ic" aria-hidden="true"><use href="#i-prev"/></svg></button>
-        <span class="sep" aria-hidden="true"></span>
-        <button id="lbRej" aria-pressed="false" title="Une simple marque, le fichier n'est pas supprimé. Maj+X : rejeter, puis photo suivante. U enlève la marque">Rejeter <kbd>X</kbd></button>
-        <button id="lbFav" aria-pressed="false" title="Maj+F : favori, puis photo suivante">Favori <kbd>F</kbd></button>
-        <button id="lbKeep" aria-pressed="false" title="Maj+P : garder, puis photo suivante. U enlève la marque">Garder <kbd>P</kbd></button>
-        <span class="sep" aria-hidden="true"></span>
-        <span id="lbStars" class="stars" role="group" aria-label="Étoiles"></span>
-        <span class="sep" aria-hidden="true"></span>
-        <button data-step="1" aria-label="Photo suivante" title="Photo suivante (→)"><svg class="ic" aria-hidden="true"><use href="#i-next"/></svg></button>
+  <!-- la photo ouverte prend la place de la grille et de sa barre ; barre du haut et panneaux restent -->
+  <div id="lb" role="region" aria-label="Photo ouverte" tabindex="-1" hidden>
+    <div class="lbHead">
+      <p id="lbName"></p>
+      <div id="lbSide">
+        <button class="btn" id="lbAlt" aria-pressed="false" hidden title="La même photo avant ou après retouche, au même zoom (R)">Voir le RAW <kbd>R</kbd></button>
+        <button class="tool" id="lbMore" popovertarget="ctx" aria-haspopup="menu" aria-label="Plus" title="Plus, ou clic droit sur la photo"><svg class="ic" aria-hidden="true"><use href="#i-dots"/></svg></button>
+        <button class="tool" id="lbClose" aria-label="Fermer" title="Fermer (Échap)"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
     </div>
     <div class="stage" id="stage">
       <img id="lbImg" alt="" draggable="false">
       <!-- les mêmes flèches au bord de la photo, pour la souris seulement : Tab et les lecteurs d'écran ont celles de la barre -->
-      <button class="nav prev" data-step="-1" tabindex="-1" aria-hidden="true"><span class="glass"><svg class="ic"><use href="#i-prev"/></svg></span></button>
-      <button class="nav next" data-step="1" tabindex="-1" aria-hidden="true"><span class="glass"><svg class="ic"><use href="#i-next"/></svg></span></button>
+      <button class="nav prev" data-step="-1" tabindex="-1" aria-hidden="true"><svg class="ic"><use href="#i-prev"/></svg></button>
+      <button class="nav next" data-step="1" tabindex="-1" aria-hidden="true"><svg class="ic"><use href="#i-next"/></svg></button>
     </div>
+    <p id="lbHelp" role="status" hidden></p>
+    <!-- la pellicule : à la souris ; au clavier et au lecteur d'écran, les flèches -->
+    <div id="film" aria-hidden="true" tabindex="-1"></div>
+    <!-- toujours les mêmes boutons, à la même place d'une photo à l'autre -->
+    <div id="lbDock">
+      <div class="dockLeft">
+        <button class="tool" id="lbGrid" aria-label="Retour à la grille" title="Retour à la grille (Échap)"><svg class="ic" aria-hidden="true"><use href="#i-rows"/></svg></button>
+        <button class="tool" id="lbFilm" aria-label="Pellicule" title="Montrer ou cacher la pellicule"><svg class="ic" aria-hidden="true"><use href="#i-film"/></svg></button>
+      </div>
+      <div class="lbMarks">
+        <button class="tool" data-step="-1" aria-label="Photo précédente" title="Photo précédente (←)"><svg class="ic" aria-hidden="true"><use href="#i-prev"/></svg></button>
+        <span id="lbStars" class="stars" role="group" aria-label="Étoiles"></span>
+        <button class="tool" id="lbFav" aria-label="Favori" aria-pressed="false" title="Favori (F). Maj+F : favori, puis photo suivante"><svg class="ic" aria-hidden="true"><use href="#i-heart"/></svg></button>
+        <button class="tool word" id="lbBurst" title="Rafale : garder cette photo, rejeter celles qui ne sont pas triées, passer à la suite (G)"><svg class="ic" aria-hidden="true"><use href="#i-burst"/></svg><span>Garder de la rafale</span></button>
+        <button class="tool word" id="lbRej" aria-pressed="false" title="Une simple marque, le fichier n'est pas supprimé. Maj+X : rejeter, puis photo suivante. U enlève la marque"><svg class="ic" aria-hidden="true"><use href="#i-rejected"/></svg><span>Rejeter</span> <kbd>X</kbd></button>
+        <button class="tool word" id="lbKeep" aria-pressed="false" title="Maj+P : garder, puis photo suivante. U enlève la marque"><svg class="ic" aria-hidden="true"><use href="#i-kept"/></svg><span>Garder</span> <kbd>P</kbd></button>
+        <button class="tool" data-step="1" aria-label="Photo suivante" title="Photo suivante (→)"><svg class="ic" aria-hidden="true"><use href="#i-next"/></svg></button>
+      </div>
+      <div class="dockRight">
+        <span class="seg" id="lbZoom" role="group" aria-label="Zoom" title="Espace, Z, molette, ou un clic sur la photo"><button data-zoom="fit">Entière</button><button data-zoom="full">Agrandir</button></span>
+        <button class="tool" id="lbInfoBtn" aria-label="Informations" title="Informations : vitesse, ouverture, ISO, focale (I)"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg></button>
+      </div>
+    </div>
+    <aside id="lbInfo" aria-label="Informations" hidden></aside>
   </div>
 
   <dialog id="editDlg" aria-labelledby="editTitle">
     <form method="dialog">
       <h2 id="editTitle">Modifier la collection</h2>
+      <!-- cadrage de la couverture (voir frameCover) -->
+      <div id="editCover" tabindex="0" role="group" aria-label="Couverture : faire glisser la photo, ou utiliser les flèches, pour la recadrer"><img alt="" draggable="false"></div>
       <label>Titre <input name="title" autocomplete="off"></label>
       <label>Catégorie <input name="category" list="catList" autocomplete="off"></label>
       <datalist id="catList"></datalist>
@@ -108,6 +181,8 @@
   <dialog id="askDlg" aria-labelledby="askTitle">
     <form method="dialog">
       <h2 id="askTitle">Quelle version copier ?</h2>
+      <p id="askWhat"></p>
+      <label id="askSpare" class="tick" hidden><input type="checkbox"><span></span></label>
       <menu id="askChoices" class="stack"></menu>
       <menu><button type="button" class="btn" data-close>Annuler</button></menu>
     </form>
@@ -179,11 +254,11 @@
     </section>
     <section>
       <h3 id="themeTitle">Thème</h3>
-      <div class="tabs" id="theme" role="group" aria-labelledby="themeTitle"><button type="button" data-look="">Automatique</button><button type="button" data-look="light">Clair</button><button type="button" data-look="dark">Sombre</button></div>
+      <div class="seg" id="theme" role="group" aria-labelledby="themeTitle"><button type="button" data-look="dark">Sombre</button><button type="button" data-look="dusk">Crépuscule</button><button type="button" data-look="light">Clair</button><button type="button" data-look="">Automatique</button></div>
     </section>
     <section>
       <h3 id="langTitle">Langue</h3>
-      <div class="tabs" id="langs" role="group" aria-labelledby="langTitle"><button type="button" data-lang="fr" lang="fr">Français</button><button type="button" data-lang="en" lang="en">English</button></div>
+      <div class="seg" id="langs" role="group" aria-labelledby="langTitle"><button type="button" data-lang="fr" lang="fr">Français</button><button type="button" data-lang="en" lang="en">English</button></div>
     </section>
     <section>
       <div><h3>Favoris et tri</h3><p>Une copie garde les marques, les titres et les couvertures. Pas les photos.</p></div>
@@ -238,7 +313,7 @@
             <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Rafale précédente, suivante</dd>
             <dt><kbd>Espace</kbd> <kbd>Z</kbd></dt><dd>Agrandir, ou photo entière (aussi : clic sur la photo, molette)</dd>
             <dt><kbd>R</kbd></dt><dd>L'autre version : RAW ou export</dd>
-            <dt><kbd>I</kbd></dt><dd>Réglages de prise de vue</dd>
+            <dt><kbd>I</kbd></dt><dd>Informations de prise de vue</dd>
             <dt><kbd>D</kbd></dt><dd>Diaporama</dd>
             <dt><kbd>Ctrl</kbd> <kbd>C</kbd></dt><dd>Copier la photo, à coller ailleurs</dd>
             <dt><kbd>Échap</kbd></dt><dd>Fermer</dd>
@@ -252,7 +327,9 @@
             <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Encadrer une photo</dd>
             <dt><kbd>Entrée</kbd> <kbd>Espace</kbd></dt><dd>L'ouvrir. Entrée, sans photo encadrée : la première à trier</dd>
             <dt><kbd>P</kbd> <kbd>X</kbd> <kbd>F</kbd> <kbd>U</kbd> <kbd>0</kbd> … <kbd>5</kbd></dt><dd>Les mêmes gestes, sur la sélection, sinon la photo encadrée ou sous la souris</dd>
-            <dt><kbd>Maj</kbd> + clic</dt><dd>Dans une sélection : toutes les photos jusqu'à celle-ci</dd>
+            <dt><kbd>Ctrl</kbd> + clic</dt><dd>Sélectionner une photo de plus, ou l'enlever</dd>
+            <dt><kbd>Maj</kbd> + clic</dt><dd>Sélectionner toutes les photos jusqu'à celle-ci</dd>
+            <dt><kbd>Maj</kbd> + <kbd>←</kbd> <kbd>→</kbd></dt><dd>Agrandir la sélection. <kbd>Ctrl</kbd> <kbd>Espace</kbd> : une photo</dd>
             <dt><kbd>Ctrl</kbd> <kbd>A</kbd></dt><dd>Tout sélectionner</dd>
             <dt><kbd>Entrée</kbd></dt><dd>Dès deux photos sélectionnées : les ouvrir, elles seules, pour les comparer</dd>
             <dt><kbd>Échap</kbd></dt><dd>Désélectionner</dd>
@@ -267,6 +344,7 @@
             <dt><kbd>Ctrl</kbd> <kbd>Z</kbd></dt><dd>Annuler la dernière marque ou les dernières étoiles</dd>
             <dt><kbd>Ctrl</kbd> <kbd>F</kbd></dt><dd>Chercher : une collection, ou des numéros de photo</dd>
             <dt><kbd>Ctrl</kbd> <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Agrandir, réduire la page, taille normale</dd>
+            <dt><kbd>F6</kbd></dt><dd>Aller au panneau, à la grille, à la barre du bas</dd>
             <dt><kbd>F5</kbd></dt><dd>Relire le dossier de photos</dd>
             <dt><kbd>?</kbd></dt><dd>Cette aide</dd>
           </dl>
@@ -284,8 +362,6 @@
   </dialog>
 
   <script src="langue.js"></script>
-  <script src="glass.js"></script>
-  <script src="curseur.js"></script>
   <script src="import.js"></script>
   <script src="app.js"></script>
 </body>

@@ -3,7 +3,7 @@
 
 const invoke = (cmd, args) => window.__TAURI__.core.invoke(cmd, args).catch(e => { throw fromRust(String(e)); });
 const $ = (sel, el = document) => el.querySelector(sel);
-const view = $('#view'), lb = $('#lb'), lbImg = $('#lbImg'), stage = $('#stage');
+const view = $('#view'), panel = $('#panel'), dock = $('#dock'), lb = $('#lb'), lbImg = $('#lbImg'), stage = $('#stage');
 
 const S = {
   home: null, cat: '', q: '', homeScroll: 0,   // accueil
@@ -13,13 +13,22 @@ const S = {
   size: 260,                                   // hauteur de rangée de la grille affichée (voir sizeKey)
   minStars: 0, dev: false,                     // filtres Lightroom : étoiles au moins, développées seulement
   exp: '',                                     // onglet RAW : '' toutes, 'yes' exportées, 'no' sans export
+  tops: {}, eye: null,                         // où l'on était dans chaque onglet ; photo du haut avant de filtrer
   lb: -1, shots: [], pre: [], original: null,  // plein écran : `shots`, les photos que les flèches parcourent (S.list, ou les seules cochées), et la place dedans
   help: 0,                                     // aide de la première photo : 1 rien de trié encore, 2 première marque posée, 0 finie
-  info: localStorage.info === '1',             // plein écran : ligne des réglages de prise de vue (touche I)
+  info: localStorage.info === '1',             // photo ouverte : panneau des informations (touche I)
+  film: localStorage.film !== '',              // photo ouverte : pellicule
+  mode: localStorage.mode || 'photo',          // grille : 'photo', chacune à ses proportions ; 'square', des cases égales
   find: '',                                    // shooting, favoris : numéros cherchés (« 9349 9351 », ou des noms collés)
 };
 
 // ---------- petits outils
+
+const icon = (name, more = '') => `<svg class="ic${more}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+// ce qui défile dans la page affichée : la fenêtre, elle, ne défile pas
+const pane = () => $('.pane', view);
+const scrolled = () => pane()?.scrollTop ?? 0;
+const scrollPane = y => pane() && (pane().scrollTop = y);
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 // %27 : encodeURIComponent laisse passer l'apostrophe, or cette URL sert aussi dans un url('…') CSS.
@@ -59,23 +68,24 @@ const FORMATS = { jpg: 'JPG', webp: 'WebP', png: 'PNG', tif: 'TIFF', raw: 'RAW' 
 
 // ms = 0 : le message reste jusqu'à ce qu'on clique dessus (échecs à lire, copie en cours).
 // `button` : [texte, geste] à la fin du message ; un clic n'importe où sur le message le ferme.
-let toastTimer;
+let toastTimer, unread = null; // un message à lire, passé derrière un message ordinaire : il revient après lui
 function toast(message, ms = 4500, button) {
   const t = $('#toast'), said = $('#saidToast');
   message = tr(message);
+  if (!ms) unread = null;
+  else if (!t.hidden && t.classList.contains('stays') && t.dataset.read) unread ??= [t.dataset.read, 0, ['Fermer']];
   said.textContent = said.textContent === message ? `${message}\u00a0` : message; // redit : un texte qui ne change pas n'est pas annoncé
   t.textContent = message;
   if (button) t.append(Object.assign(document.createElement('button'), { className: 'btn', textContent: tr(button[0], 'message'), onclick: button[1] }));
-  placeToast();
   t.hidden = false;
   t.classList.toggle('stays', !ms);
+  t.dataset.read = button?.[0] === 'Fermer' ? message : '';
   clearTimeout(toastTimer);
-  if (ms) toastTimer = setTimeout(() => (t.hidden = true), ms);
+  if (ms) toastTimer = setTimeout(hideToast, ms);
 }
-// la barre d'outils collée en haut peut tenir sur deux lignes : le message se pose dessous
-function placeToast() {
-  const bar = $('.tools.stuck');
-  $('#toast').style.setProperty('--top', bar ? `${bar.offsetHeight + 20}px` : ''); // collée à 12 px, 8 px d'écart
+function hideToast() {
+  $('#toast').hidden = true;
+  if (unread) toast(...unread);
 }
 // une erreur, une procédure à suivre ailleurs : à lire à son rythme
 const notice = message => toast(message, 0, ['Fermer']);
@@ -129,25 +139,206 @@ function leave() {
   clearSel();
 }
 
+// Où l'on en était dans chaque collection, le temps de la séance : onglet, filtres, défilement.
+const places = new Map();
+const favPlace = '/'; // pas un chemin de collection : ils ne commencent pas ainsi
+function stash() {
+  if (!$('#grid')?.childElementCount) return; // déjà vidée par une page demandée juste avant
+  const at = { tab: S.tab, filter: S.filter, minStars: S.minStars, dev: S.dev, exp: S.exp, favShoot: S.favShoot, y: scrolled() };
+  if (document.body.dataset.view === 'shoot' && S.shoot) places.set(S.shoot.rel, at);
+  if (document.body.dataset.view === 'favs') places.set(favPlace, at);
+}
+
+let routes = 0;
 async function route() {
+  const mine = ++routes, h = location.hash;
+  if (document.body.dataset.view === 'home') S.homeScroll = scrolled();
+  if (!lb.hidden) closeLb();
+  stash();
   leave();
-  if (document.body.dataset.view === 'home') S.homeScroll = scrollY;
-  const h = location.hash;
-  if (h.startsWith('#/s/')) await showShoot(decodeURIComponent(h.slice(4)));
-  else if (h === '#/favoris') await showFavs();
-  else if (h === '#/importer') await showImport();
-  else await showHome();
-  for (const a of $('.places').children) if (a.dataset.place) a.ariaCurrent = a.dataset.place === document.body.dataset.view ? 'page' : null;
-  glass();
-  slide();
+  if (panel.contains(document.activeElement)) document.activeElement.blur(); // le clavier suit la page demandée
+  if (narrow.matches) openPanels.clear();
+  drawPanels();
+  // la page demandée est nommée tout de suite, et celle d'avant ne prend plus ni clic ni touche : lente à lire, elle en recevrait
+  paintPlace();
+  S.list = [];
+  if ($('#grid')) $('#grid').textContent = '';
+  for (const el of [view, dock, $('#filters')]) el.inert = true;
+  try {
+    if (h.startsWith('#/s/')) await showShoot(decodeURIComponent(h.slice(4)));
+    else if (h === '#/favoris') await showFavs();
+    else if (h === '#/importer') await showImport();
+    else await showHome();
+  } finally {
+    if (mine === routes) for (const el of [view, dock, $('#filters')]) el.inert = false;
+  }
+  if (mine !== routes) return;
+  paintPlace();
   refocus();
 }
+
+// Les flèches du haut. Photo ouverte, « Retour » la ferme.
+const goBack = () => (lb.hidden ? history.back() : closeLb());
+$('#goBack').onclick = goBack;
+$('#goOn').onclick = () => history.forward();
+// le bouton « Précédent » de la souris aussi
+addEventListener('mouseup', e => e.button === 3 && !lb.hidden && (e.preventDefault(), closeLb()));
+
+/** La page en cours, dans la barre du haut et dans la liste des collections. */
+function paintPlace() {
+  const h = location.hash, home = h === '#/' || !h;
+  for (const a of $('.places').children) a.ariaCurrent = (a.dataset.place === 'favs' ? h === '#/favoris' : home) ? 'page' : null;
+  $('#strip .add').ariaCurrent = h === '#/importer' ? 'page' : null;
+  $('#goBack').disabled = lb.hidden && !(window.navigation?.canGoBack ?? true);
+  $('#goOn').disabled = !(window.navigation?.canGoForward ?? true);
+  const rel = h.startsWith('#/s/') ? decodeURIComponent(h.slice(4)) : null;
+  for (const row of $('#albumList').querySelectorAll('.row')) {
+    const here = row.dataset.rel === undefined ? home : row.dataset.rel === rel;
+    if (here && !row.ariaCurrent) row.scrollIntoView({ block: 'nearest' });
+    row.ariaCurrent = here ? 'page' : null;
+  }
+  rove();
+}
+
+// ---------- panneaux : les collections, les filtres
+// Ouverts ou non, retenu ; dans une fenêtre étroite, ils passent par-dessus la page. Une collection choisie, un clic à côté ou
+// Échap les referment ; pas un filtre, qui se combine avec d'autres.
+const narrow = matchMedia('(max-width: 999px)'), low = matchMedia('(max-height: 640px)');
+// une fenêtre basse n'a pas la hauteur pour deux : elle retient le sien, à part
+const panelKey = () => (low.matches ? 'panelsLow' : 'panels');
+const keptPanels = () => (narrow.matches ? [] : (localStorage[panelKey()] ?? (low.matches ? 'albums' : 'albums filters')).split(' ').filter(Boolean));
+const openPanels = new Set(keptPanels());
+const hasFilters = () => ['shoot', 'favs'].includes(document.body.dataset.view);
+/** Un panneau est ouvert par-dessus la page. */
+const covering = () => narrow.matches && !panel.hidden;
+function shutPanels() {
+  openPanels.clear();
+  drawPanels();
+}
+function togglePanel(name, on = !openPanels.has(name)) {
+  if (on && (low.matches || narrow.matches)) openPanels.clear();
+  on ? openPanels.add(name) : openPanels.delete(name);
+  if (!narrow.matches) localStorage[panelKey()] = [...openPanels].join(' ');
+  drawPanels();
+}
+function drawPanels() {
+  $('#albums').hidden = !openPanels.has('albums');
+  $('#filters').hidden = !openPanels.has('filters') || !hasFilters();
+  panel.hidden = $('#albums').hidden && $('#filters').hidden;
+  for (const b of document.querySelectorAll('[data-panel]')) {
+    b.setAttribute('aria-pressed', openPanels.has(b.dataset.panel));
+    if (b.dataset.panel === 'filters') b.disabled = !hasFilters();
+  }
+  $('#albumList [aria-current]')?.scrollIntoView({ block: 'nearest' }); // les filtres viennent de prendre une part de la liste
+}
+$('#strip').onclick = e => e.target.closest('[data-panel]') && togglePanel(e.target.closest('[data-panel]').dataset.panel);
+const refit = () => {
+  openPanels.clear();
+  keptPanels().forEach(name => openPanels.add(name));
+  drawPanels();
+};
+narrow.onchange = low.onchange = refit;
+
+const folded = new Set(JSON.parse(localStorage.folded || '[]')); // catégories repliées
+/** Le tri d'une collection : ce qu'il y reste à trier, une fois commencé. */
+const progressText = s => {
+  const all = s.n_raws || s.n_exports;
+  return !all || s.n_todo >= all ? '' : s.n_todo ? tr`${nb(s.n_todo)} à trier` : tr('triée');
+};
+const shortDate = s => (isNaN(when(s)) ? '' : when(s).toLocaleDateString(LOCALE[lang], { day: 'numeric', month: 'short', year: 'numeric' }));
+const NO_CAT = '/'; // la « catégorie » de celles qui n'en ont pas
+const catOf = s => fold(s.category) || NO_CAT;
+const cats = () => {
+  const all = new Map(S.home.shoots.map(s => [catOf(s), s.category ? cap(s.category) : tr('Sans catégorie')]));
+  return [...all].sort(([a, x], [b, y]) => (a === NO_CAT) - (b === NO_CAT) || x.localeCompare(y, LOCALE[lang]));
+};
+// chaque mot tapé doit se trouver quelque part : « hand nov » trouve le match du 13 novembre
+function matching() {
+  const words = fold(S.q).split(/\s+/).filter(Boolean);
+  return S.home.shoots.filter(s => words.every(w => shootText(s).includes(w)));
+}
+function albumRow(s) {
+  return `<a class="row" href="#/s/${encodeURIComponent(s.rel)}" data-rel="${esc(s.rel)}" title="${esc(shownTitle(s))}">
+      <span class="pic">${s.cover ? `<img loading="lazy" decoding="async" src="${esc(url('t', s.cover, s.newest))}" alt="">` : ''}</span>
+      <b>${esc(shownTitle(s))}</b><span class="n">${nb(s.n_raws + s.n_exports)}</span>
+      <small>${esc([shortDate(s), progressText(s)].filter(Boolean).join(' · '))}</small>
+    </a>`;
+}
+function drawAlbums() {
+  const shoots = S.home?.shoots ?? [], box = $('#albumList');
+  panel.classList.toggle('none', !shoots.length);
+  $('#albumCount').textContent = shoots.length ? nb(shoots.length) : '';
+  if (!shoots.length) return (box.textContent = '');
+  const found = matching(), groups = cats();
+  box.innerHTML = `<a class="row all" href="#/"><b>${tr('Toutes les collections')}</b></a>` + (groups.map(([key, name]) => {
+    const list = found.filter(s => catOf(s) === key), shut = folded.has(key) && !S.q.trim();
+    return !list.length ? '' : `<section>${groups.length > 1 ? `<button class="fold" data-fold="${esc(key)}" aria-expanded="${!shut}">${icon('next', ' chevron')}<b>${esc(name)}</b><span class="n">${nb(list.length)}</span></button>` : ''}
+      ${shut ? '' : list.map(albumRow).join('')}</section>`;
+  }).join('') || `<p class="hint">${tr`Aucune collection ne correspond à « ${esc(S.q.trim())} ».`}</p>`);
+  paintPlace();
+}
+/** Un seul arrêt Tab pour toute la liste : la page en cours ; les flèches vont d'une ligne à l'autre. */
+const albumStops = () => [...$('#albumList').querySelectorAll('.row, .fold')];
+function rove(to) {
+  const all = albumStops(), at = to ?? all.find(r => r.ariaCurrent) ?? all[0];
+  for (const r of all) r.tabIndex = r === at ? 0 : -1;
+  to?.focus();
+}
+$('#albumList').addEventListener('keydown', e => {
+  const all = albumStops(), at = all.indexOf(document.activeElement);
+  const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: all.length - 1 }[e.key];
+  if (at < 0 || to === undefined || e.ctrlKey || e.altKey) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (all[to]) rove(all[to]);
+});
+/** Le tri vient de changer dans la collection affichée : sa ligne le dit sans relire le dossier. */
+function paintRow() {
+  const s = S.shoot && S.home?.shoots.find(x => x.rel === S.shoot.rel);
+  if (!s) return;
+  const all = [...S.shoot.raws, ...S.shoot.exports], main = S.shoot.raws.length ? S.shoot.raws : S.shoot.exports;
+  const now = { n_kept: all.filter(p => p.flag === 1).length, n_todo: main.filter(p => !p.flag).length };
+  if (now.n_kept === s.n_kept && now.n_todo === s.n_todo) return;
+  Object.assign(s, now);
+  const row = albumStops().find(r => r.dataset.rel === s.rel);
+  if (row) $('small', row).textContent = [shortDate(s), progressText(s)].filter(Boolean).join(' · ');
+}
+// une collection ouverte sans passer par l'accueil (dossier d'une seule collection) : la liste reste à lire
+async function needAlbums() {
+  if (S.home) return;
+  const home = await invoke('get_home').catch(() => null);
+  if (S.home || !home) return;
+  setHome(home);
+}
+function setHome(home) {
+  S.home = home;
+  S.version = home.version;
+  home.shoots.sort((a, b) => when(b) - when(a));
+  drawAlbums();
+}
+$('#albumFind').addEventListener('input', e => {
+  S.q = e.target.value;
+  if (document.body.dataset.view === 'home') {
+    $('#q').value = S.q;
+    if ($('#covers')) drawCovers();
+  }
+  drawAlbums();
+});
+$('#albumFind').addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    if (!e.target.value) return e.target.blur();
+    e.target.value = '';
+    e.target.dispatchEvent(new Event('input'));
+  } else if (e.key === 'Enter') $('#albumList .row[data-rel]')?.click();
+  else if (e.key === 'ArrowDown') rove(albumStops()[1]);
+});
 
 // ---------- accueil
 
 // `retry` : un second bouton « Réessayer » (dossier introuvable)
 function welcome(title, text, button, retry) {
-  view.innerHTML = `<section class="welcome"><div class="sun" aria-hidden="true"><i></i></div><h1>${esc(tr(title))}</h1><p>${esc(tr(text))}</p>
+  view.innerHTML = `<section class="welcome pane"><img src="logo.svg" alt="" width="96" height="96"><h1>${esc(tr(title))}</h1><p>${esc(tr(text))}</p>
     ${retry ? `<button class="btn primary" data-do="retry">${tr('Réessayer')}</button> ` : ''}
     <button class="btn${retry ? '' : ' primary'}" data-do="root">${esc(tr(button))}</button>
     ${retry || document.body.dataset.view !== 'home' ? '' : `<a class="btn" href="#/importer">${tr('Nouvelle collection depuis une carte SD')}</a>`}</section>`;
@@ -155,7 +346,10 @@ function welcome(title, text, button, retry) {
 
 // Un autre dossier photo : les clés sont relatives, celles des gestes passés y désigneraient d'autres photos.
 function rooted(root) {
-  if (root && root !== S.root) gestures.length = 0;
+  if (root && root !== S.root) {
+    gestures.length = 0;
+    places.clear();
+  }
   S.root = root || S.root;
 }
 
@@ -163,14 +357,12 @@ async function showHome() {
   const mine = ++turn, home = await call('get_home');
   if (mine !== turn) return;
   leave();
-  S.home = home;
-  S.version = home.version;
+  document.body.dataset.view = 'home';
+  drawPanels();
+  setHome(home);
   S.help = +(home.novice && !localStorage.sorted);
-  // filtres d'export : ouverts d'office pour qui a déjà trié ; ceux d'étoiles, dès la première. Ensuite « Plus » retient le choix
-  localStorage.expFilter ??= S.help ? '' : '1';
   rooted(home.root);
   remember(home.shoots);
-  document.body.dataset.view = 'home';
   document.title = 'Passevue';
   searchFor('Rechercher une collection', S.q,
     'Titre, catégorie, date (« hand nov », « 13/11 ») ou dossier. Sur l’accueil, il suffit de taper ; Échap efface, Entrée ouvre la première.');
@@ -189,17 +381,18 @@ async function showHome() {
     return welcome('Aucune photo dans ce dossier',
       `${unread ? `${tr`${unread} : format inconnu de Passevue.`} ` : ''}${tr`Dossier actuel : ${home.root}`}`, 'Choisir un autre dossier');
   }
-  home.shoots.sort((a, b) => when(b) - when(a));
   const online = home.shoots.reduce((n, s) => n + s.n_online, 0);
-  const cats = new Map(home.shoots.filter(s => s.category).map(s => [fold(s.category), cap(s.category)]));
-  if (!cats.has(S.cat)) S.cat = '';
-  view.innerHTML = `<h1 class="unseen">Collections</h1><nav class="cats" aria-label="${tr('Catégories')}">${[['', tr('Toutes')], ...cats]
-    .map(([key, name]) => `<button data-cat="${esc(key)}" aria-pressed="${key === S.cat}">${esc(name)}</button>`)
-    .join('')}</nav><main class="covers" id="covers"></main>
+  const all = cats();
+  if (!all.some(([key]) => key === S.cat)) S.cat = '';
+  view.innerHTML = `<header class="head"><div class="who"><h1>${tr('Toutes les collections')}</h1></div>
+      <nav class="cats" aria-label="${tr('Catégories')}">${all.length > 1 ? [['', tr('Toutes')], ...all].map(([key, name]) => `<button data-cat="${esc(key)}" aria-pressed="${key === S.cat}">${esc(name)}</button>`).join('') : ''}</nav>
+      <a class="btn primary" id="newBtn" href="#/importer" title="${tr('Importer des photos depuis une carte SD dans un nouveau dossier')}">${icon('plus')}<span>${tr('Nouvelle collection')}</span></a></header>
+    <main class="pane"><div class="covers" id="covers"></div>
     ${online ? `<p class="version">${tr`${count(online, 'photo')} en ligne seulement (OneDrive) : chacune se télécharge quand elle s’affiche.`}</p>` : ''}
-    ${unreadText(home.unread) ? `<p class="version">${tr`Hors des collections : ${esc(unreadText(home.unread))}`}</p>` : ''}`;
+    ${unreadText(home.unread) ? `<p class="version">${tr`Hors des collections : ${esc(unreadText(home.unread))}`}</p>` : ''}</main>`;
+  paintSize();
   drawCovers();
-  scrollTo(0, S.homeScroll);
+  scrollPane(S.homeScroll);
 }
 
 // Les photos d'un format que Passevue ne lit pas : « 3 fichiers non lus (HEIC, NRW) » ; rien s'il n'y en a pas.
@@ -221,33 +414,19 @@ const shootText = s => fold([shownTitle(s), s.title, s.category, dateText(s),
   ...['fr', lang].map(l => (isNaN(when(s)) ? '' : when(s).toLocaleDateString(LOCALE[l]))), s.rel].join(' '));
 
 function drawCovers() {
-  // chaque mot tapé doit se trouver quelque part : « hand nov » trouve le match du 13 novembre
-  const words = fold(S.q).split(/\s+/).filter(Boolean);
-  const list = S.home.shoots.filter(s =>
-    (!S.cat || fold(s.category) === S.cat) && words.every(w => shootText(s).includes(w)));
+  // une recherche porte sur toutes les catégories : l'une d'elles choisie, on croirait que la collection n'existe pas
+  if (S.q.trim()) S.cat = '';
+  for (const b of view.querySelectorAll('[data-cat]')) b.setAttribute('aria-pressed', b.dataset.cat === S.cat);
+  const list = matching().filter(s => !S.cat || catOf(s) === S.cat);
   // un intertitre par année, seulement quand il y en a plusieurs
   const year = s => (isNaN(when(s)) ? '' : when(s).getFullYear());
   const years = new Set(list.map(year)).size > 1;
-  // La première carte est en grand s'il y a de quoi remplir à côté d'elle : au moins trois cartes avant l'intertitre suivant.
-  // Une ou deux cartes en tout : côte à côte, une demi-largeur chacune (voir home.css).
-  const n = years ? list.findIndex(s => year(s) !== year(list[0])) : list.length, lead = n > 2;
-  const covers = $('#covers');
-  covers.className = `covers${lead ? ' lead' : years ? '' : ' few'}`;
-  covers.dataset.n = n;
-  // en grand, la miniature (800 px) serait floue : elle passe en fond, l'image nette arrive dessus, comme dans le bandeau d'un shooting
-  const photo = (s, big) => {
-    const pos = s.cover_pos ? framing(s) : '50% 20%', thumb = url('t', s.cover, s.newest);
-    return `<div class="frame"${big ? ` style="background-image:url('${esc(thumb)}');background-position:${pos}"` : ''}>
-        <img loading="lazy" decoding="async" src="${esc(big ? url('v', s.cover, s.newest) : thumb)}" alt="" style="object-position:${pos}"></div>`;
-  };
-  covers.innerHTML = list.map((s, i) => `
+  $('#covers').innerHTML = list.map((s, i) => `
     ${years && (i === 0 || year(s) !== year(list[i - 1])) ? `<h2 class="year">${year(s) || tr('Sans date')}</h2>` : ''}
     <a class="cover" href="#/s/${encodeURIComponent(s.rel)}" data-rel="${esc(s.rel)}">
-      ${s.cover ? photo(s, lead ? !i : !years) : '<div class="frame"></div>'}
-      <div class="cap">
-        <h2>${esc(shownTitle(s))}</h2>
-        <p>${esc([[category(s), dateText(s)].filter(Boolean).join(', '), cardCounts(s)].filter(Boolean).join(' · '))}</p>
-      </div>
+      <div class="frame">${s.cover ? `<img loading="lazy" decoding="async" src="${esc(url('t', s.cover, s.newest))}" alt="" style="object-position:${framing(s)}">` : ''}</div>
+      <h2>${esc(shownTitle(s))}</h2>
+      <p>${esc([[category(s), dateText(s)].filter(Boolean).join(', '), cardCounts(s)].filter(Boolean).join(' · '))}</p>
     </a>`).join('') || `<p class="empty">${tr`Aucune collection ne correspond à « ${esc(S.q.trim())} ».`}</p>`;
 }
 
@@ -263,21 +442,16 @@ const FILTERS = {
 
 // Deux tailles retenues : les RAW, qu'on trie, en petit ; les photos finies (onglet Photos, Favoris), qu'on regarde, en grand.
 // shortcut: 520 au plus, les miniatures font 800 px de grand côté ; plus grand, elles seraient floues
-const sizeKey = () => (S.shoot && S.tab === 'raws' || document.body.dataset.view === 'import' ? 'size' : 'sizeFinished');
-const sizeFor = () => +localStorage[sizeKey()] || (sizeKey() === 'size' ? 260 : 440);
+const sizeKey = () => (document.body.dataset.view === 'home' ? 'sizeCovers' : S.shoot && S.tab === 'raws' || document.body.dataset.view === 'import' ? 'size' : 'sizeFinished');
+const sizeFor = () => +localStorage[sizeKey()] || { size: 220, sizeFinished: 320, sizeCovers: 280 }[sizeKey()];
 
-const sizeTool = () => `<label class="size" title="${tr('Taille des miniatures')}"><span>${tr('Taille')}</span>
-  <input id="size" type="range" aria-label="${tr('Taille')}" min="120" max="520" step="10" value="${S.size}"></label>`;
-
-// le rail est corail jusqu'à la pastille
+/** La réglette de la barre du bas, à la taille de la page affichée. */
 function paintSize() {
   const r = $('#size');
-  r?.style.setProperty('--at', (r.value - r.min) / (r.max - r.min));
+  r.value = S.size = sizeFor();
+  r.style.setProperty('--at', (r.value - r.min) / (r.max - r.min));
+  $('#covers')?.style.setProperty('--cover', `${Math.max(170, S.size)}px`);
 }
-
-// Fin d'une barre : ce qui sert moins souvent (voir toolsMenu). popovertarget : un second clic referme le menu.
-const sortTool = () => `<button class="sort" data-do="sort" popovertarget="ctx" aria-haspopup="menu">${tr('Trier par')}</button>`;
-const more = () => `<button class="plus" data-do="more" popovertarget="ctx" aria-haspopup="menu">${tr('Plus')}</button>`;
 
 // Seulement là où Lightroom est installé, pour une collection qui a des photos à y montrer (voir open_lightroom, src/main.rs).
 const toLightroom = s => s.lightroom && s.raws.length + s.exports.length > 0;
@@ -319,27 +493,42 @@ async function openLightcraft({ rel }) {
 }
 const restarred = new Set(); // collections dont des RAW ont changé d'étoiles depuis leur dernière ouverture dans Lightroom
 
-// Bandeau d'un shooting : la couverture, recadrable (voir frameCover).
-// La miniature posée en fond, déjà chargée, suit le même cadrage en attendant l'image nette.
-const heroHTML = s => `
-    <section class="hero" ${s.cover ? `tabindex="0" aria-label="${tr('Couverture : faire glisser la photo, ou utiliser les flèches, pour la recadrer')}" style="background-image:url('${esc(url('t', s.cover, s.newest))}');background-position:${framing(s)}"` : ''}>
-      ${s.cover ? `<img src="${esc(url('v', s.cover, s.newest))}" alt="" draggable="false" style="object-position:${framing(s)}">` : ''}
-      <div class="heroText">
-        <h1><button class="rename" data-do="rename" title="${tr('Renommer cette collection')}">${esc(shownTitle(s))}</button></h1>
-        <p>${esc([dateText(s), category(s)].filter(Boolean).join(', '))}</p>
+// L'en-tête d'une collection : son titre, ses onglets, ce qu'on fait de toute la collection.
+const headHTML = s => {
+  const tab = (key, name, n) => (n ? `<button data-tab="${key}">${tr(name)} <span>${nb(n)}</span></button>` : '');
+  return `<header class="head">
+      <div class="who"><h1><button class="rename" data-do="rename" title="${tr('Renommer cette collection')}">${esc(shownTitle(s))}</button></h1>
+        <p>${esc([dateText(s), category(s)].filter(Boolean).join(', '))}</p></div>
+      <div class="tabs seg">${tab('exports', 'Photos', s.exports.length)}${tab('raws', 'RAW', s.raws.length)}${tab('videos', 'Vidéos', s.videos.length)}</div>
+      <div class="acts">
+        <button class="btn primary" id="copyKept" data-do="copyKept"></button>
+        ${toLightroom(s) ? `<button class="btn line inLr" data-do="lightroom" title="${tr('Ouvrir dans Lightroom')}"><span>${tr('Ouvrir dans')} </span>Lightroom</button>` : ''}
+        ${toLightcraft(s) ? `<button class="btn line inLc" data-do="lightcraft" title="${tr('Ouvrir dans LightCraft')}"><span>${tr('Ouvrir dans')} </span>LightCraft</button>` : ''}
       </div>
-      <div class="corner">
-        ${s.cover ? `<span class="hint">${tr('Faire glisser la photo pour la recadrer')}</span>` : ''}
-        ${toLightroom(s) ? `<button class="btn inLr" data-do="lightroom">${tr('Ouvrir dans Lightroom')}</button>` : ''}
-        ${toLightcraft(s) ? `<button class="btn inLc" data-do="lightcraft">${tr('Ouvrir dans LightCraft')}</button>` : ''}
-      </div>
-    </section>`;
+    </header>`;
+};
 
-function drawHero(s) {
-  $('.hero').outerHTML = heroHTML(s);
-  if (s.cover) frameCover($('.hero'), s);
-  glass();
+function drawHead(s) {
+  $('.head').outerHTML = headHTML(s);
+  drawGrid();
 }
+
+// Le panneau Filtres. Ce qui ne sert pas à la collection ou à l'onglet affichés s'y éteint, rien n'y bouge.
+const FILTER_ICONS = { all: 'rows', kept: 'kept', rejected: 'rejected', todo: 'todo', favs: 'heart' };
+function drawFilters(shoots) {
+  $('#filterList').innerHTML = (shoots ? shoots : Object.entries(FILTERS).map(([k, [name]]) =>
+    `<button class="row" data-filter="${k}">${icon(FILTER_ICONS[k])}<b>${tr(name)}</b><span class="n"></span></button>`).join('')) + `
+    <div class="lrFilter" id="lrFilter" role="group" aria-label="${tr('Étoiles et retouches')}">
+      <span class="stars" title="${tr('Autant d’étoiles, ou plus')}"><span>${tr('Étoiles')} ≥</span>${[1, 2, 3, 4, 5].map(n => `<button data-stars="${n}" aria-label="${tr`${stars(n)} ou plus`}" title="${tr`${stars(n)} ou plus`}">★</button>`).join('')}</span>
+      <button class="chip" data-dev title="${tr('Photos retouchées dans Lightroom')}">${tr('Retouchées')}</button>
+    </div>` + (shoots ? '' : `
+    <div class="expFilter" id="expFilter" role="group" aria-label="${tr('RAW exportés ou non')}">
+      <button class="chip" data-exp="yes" title="${tr('RAW qui ont déjà un export')}">${tr('Exportés')}</button>
+      <button class="chip" data-exp="no" title="${tr("RAW qui n'ont pas encore d'export")}">${tr('Sans export')}</button>
+    </div>`);
+}
+const filtering = () => S.filter !== 'all' || S.minStars || S.dev || S.exp || S.favShoot;
+const NO_FILTER = { filter: 'all', minStars: 0, dev: false, exp: '', favShoot: '' };
 
 // `keep` : même page relue (dossier ou titre changé), avec son onglet, ses filtres, son défilement et sa sélection ; reçoit la
 // liste affichée jusque-là, pour y retrouver la photo ouverte (voir reshow).
@@ -353,7 +542,7 @@ async function showShoot(rel, keep) {
     return;
   }
   if (mine !== turn) return;
-  if (keep) Object.assign(keep, { list: S.list, y: scrollY });
+  if (keep) Object.assign(keep, { list: S.list, y: scrolled() });
   else leave();
   // un RAW renuméroté a pris le nom d'une photo cochée : lui ne l'est pas
   const ids = new Map(keep && S.shoot?.raws.map(p => [p.key, p.id]));
@@ -362,112 +551,62 @@ async function showShoot(rel, keep) {
   seen?.set(s.rel, sigOf(s));
   S.favs = null;
   findBursts(s.raws.length ? s.raws : s.exports);
-  if (!keep) S.find = '';
+  if (!keep) Object.assign(S, { find: '', tops: {} });
   searchFor(FIND_NUMBERS[0], S.find, FIND_NUMBERS[1]);
   // l'onglet de la dernière fois, s'il a des photos ici
   if (!keep || !s[S.tab].length) S.tab = s[localStorage.tab]?.length ? localStorage.tab : s.exports.length ? 'exports' : 'raws';
-  if (!keep) Object.assign(S, { filter: 'all', minStars: 0, dev: false, exp: '' });
+  // on y revient : ses filtres et sa place
+  const was = keep ? null : places.get(s.rel);
+  if (!keep) Object.assign(S, NO_FILTER, was);
+  if (!s[S.tab].length) S.tab = s.exports.length ? 'exports' : s.raws.length ? 'raws' : 'videos';
   document.body.dataset.view = 'shoot';
   document.title = `${shownTitle(s)} · Passevue`;
-  const tab = (key, name, n) => (n ? `<button data-tab="${key}">${tr(name)} <span>${nb(n)}</span></button>` : '');
-  view.innerHTML = `
-    ${heroHTML(s)}
-    <div class="tools glass">
-      ${crumb(shownTitle(s))}
-      <div class="tabs">${tab('exports', 'Photos', s.exports.length)}${tab('raws', 'RAW', s.raws.length)}${tab('videos', 'Vidéos', s.videos.length)}</div>
-      <div class="filters">${Object.entries(FILTERS).map(([k, [name]]) => `<button data-filter="${k}">${tr(name)}<span class="n"></span></button>`).join('')}</div>
-      <div class="lrFilter" id="lrFilter" role="group" aria-label="${tr('Étoiles et retouches')}" hidden>
-        <span>${tr('Étoiles')}</span>
-        ${[1, 2, 3, 4, 5].map(n => `<button data-stars="${n}" aria-label="${tr`${stars(n)} ou plus`}" title="${tr`${stars(n)} ou plus`}">★</button>`).join('')}
-        <button data-dev title="${tr('Photos retouchées dans Lightroom')}">${tr('Retouchées')}</button>
-      </div>
-      <div class="expFilter" id="expFilter" role="group" aria-label="${tr('RAW exportés ou non')}" hidden>
-        <button data-exp="yes" title="${tr('RAW qui ont déjà un export')}">${tr('Exportés')}</button>
-        <button data-exp="no" title="${tr("RAW qui n'ont pas encore d'export")}">${tr('Sans export')}</button>
-      </div>
-      ${sortTool()}
-      ${sizeTool()}
-      ${more()}
-    </div>
-    <div class="gridWrap"><div class="grid" id="grid" aria-label="Photos" aria-multiselectable="true"></div></div>
-    <button class="btn primary" id="copyKept" data-do="copyKept" hidden></button>`;
+  view.innerHTML = `${headHTML(s)}
+    <main class="gridWrap pane"><div class="grid" id="grid" aria-label="Photos" aria-multiselectable="true"></div></main>`;
+  drawFilters();
+  drawPanels();
   drawGrid();
-  watchStuck();
-  scrollTo(0, keep?.y ?? 0);
-  if (s.cover) frameCover($('.hero'), s);
+  scrollPane(keep?.y ?? was?.y ?? 0);
+  needAlbums();
 }
 
-// Retour et titre, dans la barre d'outils une fois collée en haut : la barre du haut est partie avec le défilement.
-const crumb = title => `<a class="crumb" href="#/" title="${tr('Retour aux collections')}"><span aria-hidden="true">←</span><b>${esc(title)}</b></a>`;
-let stuckObserver;
-function watchStuck() {
-  stuckObserver?.disconnect();
-  const tools = $('.tools'), mark = Object.assign(document.createElement('div'), { className: 'stuckMark' });
-  tools.before(mark);
-  stuckObserver = new IntersectionObserver(([e]) => {
-    tools.classList.toggle('stuck', !e.isIntersecting && e.boundingClientRect.top < 0);
-    placeToast();
-  });
-  stuckObserver.observe(mark);
-  glass(); // la page est aussi redessinée sans passer par route() (dossier modifié, titre changé)
-  slide();
-}
-
-// Recadrage de la couverture : on fait glisser la photo dans le bandeau (ou flèches, quand on y arrive avec Tab).
-// La position est enregistrée avec la couverture, et reprise sur la carte de l'accueil.
-function frameCover(hero, s) {
-  const img = $('img', hero);
-  let pos = (s.cover_pos ?? DEFAULT_FRAMING(s)).slice(), saved = pos.join(), drag = null, saving;
-  // ce qui dépasse du bandeau, en pixels, dans chaque sens (calculé sur les proportions, sans attendre le chargement)
+// Recadrage de la couverture, dans la boîte « Modifier » : on fait glisser la photo (ou flèches, quand on y arrive avec Tab).
+// Rend de quoi lire la position : elle est enregistrée avec la boîte, et reprise partout où la couverture paraît.
+function frameCover(box, s) {
+  const img = $('img', box);
+  let pos = (s.cover_pos ?? DEFAULT_FRAMING(s)).slice(), drag = null;
+  const from = pos.join();
+  // ce qui dépasse du cadre, en pixels, dans chaque sens (calculé sur les proportions, sans attendre le chargement)
   const overflow = () => {
-    const r = hero.getBoundingClientRect(), ratio = s.cover_ratio || 1.5;
+    const r = box.getBoundingClientRect(), ratio = s.cover_ratio || 1.5;
     return r.width / r.height > ratio ? [0, r.width / ratio - r.height] : [r.height * ratio - r.width, 0];
   };
   const move = (x, y) => {
     pos = [x, y].map(v => Math.round(Math.min(100, Math.max(0, v)) * 10) / 10);
-    img.style.objectPosition = hero.style.backgroundPosition = `${pos[0]}% ${pos[1]}%`;
+    img.style.objectPosition = `${pos[0]}% ${pos[1]}%`;
   };
-  const save = () => {
-    if (pos.join() === saved) return; // rien n'a bougé : on n'épingle pas la couverture pour rien
-    saved = pos.join();
-    s.cover_pos = pos;
-    // la couverture part avec le cadrage : il reste attaché à cette photo, même si d'autres exports arrivent
-    call('set_shoot', { rel: s.rel, title: null, category: null, cover: s.cover, pos }).catch(() => {});
+  move(...pos);
+  img.src = url('v', s.cover, s.newest);
+  box.onpointerdown = e => {
+    if (e.button) return;
+    drag = { x: e.clientX, y: e.clientY, from: pos };
+    box.setPointerCapture(e.pointerId);
   };
-  // la souris ne donne pas le focus au bandeau : sinon les flèches recadreraient ensuite au lieu de faire défiler la page
-  hero.addEventListener('mousedown', e => e.target.closest('button') || e.preventDefault());
-  hero.addEventListener('pointerdown', e => {
-    // shortcut: recadrage à la souris seulement ; au doigt, le bandeau laisse défiler la page
-    if (e.button || e.pointerType !== 'mouse' || e.target.closest('button')) return;
-    drag = { x: e.clientX, y: e.clientY, from: pos, moved: false };
-    hero.setPointerCapture(e.pointerId);
-  });
-  hero.addEventListener('pointermove', e => {
+  box.onpointermove = e => {
     if (!drag) return;
     const [ox, oy] = overflow(), dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    if (!drag.moved && Math.hypot(dx, dy) < 4) return; // un simple clic ne recadre pas
-    drag.moved = true;
-    hero.classList.add('framing');
     // tirer la photo vers le bas montre ce qui est plus haut : la position diminue
     move(drag.from[0] - (ox ? (dx / ox) * 100 : 0), drag.from[1] - (oy ? (dy / oy) * 100 : 0));
-  });
-  const drop = () => {
-    if (drag?.moved) save();
-    drag = null;
-    hero.classList.remove('framing');
   };
-  hero.addEventListener('pointerup', drop);
-  hero.addEventListener('pointercancel', drop);
-  hero.addEventListener('keydown', e => {
+  box.onpointerup = box.onpointercancel = () => (drag = null);
+  box.onkeydown = e => {
     const step = { ArrowUp: [0, -2], ArrowDown: [0, 2], ArrowLeft: [-2, 0], ArrowRight: [2, 0] }[e.key];
-    if (!step || e.target !== hero || e.altKey || e.ctrlKey || e.metaKey) return;
-    const [ox, oy] = overflow();
-    if (!(step[0] ? ox : oy)) return; // rien ne dépasse dans ce sens : la touche garde son rôle habituel
+    if (!step) return;
     e.preventDefault();
-    move(pos[0] + step[0], pos[1] + step[1]);
-    clearTimeout(saving);
-    saving = setTimeout(save, 500); // une seule écriture quand les flèches s'arrêtent
-  });
+    const [ox, oy] = overflow();
+    if (step[0] ? ox : oy) move(pos[0] + step[0], pos[1] + step[1]);
+  };
+  return () => (pos.join() === from ? null : pos); // rien n'a bougé : on n'épingle pas la couverture pour rien
 }
 
 async function showFavs(keep) {
@@ -480,36 +619,35 @@ async function showFavs(keep) {
     return;
   }
   if (mine !== turn) return;
-  if (keep) Object.assign(keep, { list: S.list, y: scrollY });
+  if (keep) Object.assign(keep, { list: S.list, y: scrolled() });
   else leave();
   S.shoot = null;
   S.favs = favs;
-  Object.assign(S, { filter: 'all', minStars: 0, dev: false });
+  const was = keep ? null : places.get(favPlace), chosen = keep ? S.favShoot : was?.favShoot ?? '';
+  if (!keep) Object.assign(S, NO_FILTER, { minStars: was?.minStars ?? 0, dev: was?.dev ?? false });
   document.body.dataset.view = 'favs';
   document.title = `${tr('Favoris')} · Passevue`;
-  if (!keep) S.find = '';
+  if (!keep) Object.assign(S, { find: '', tops: {} });
   searchFor(FIND_NUMBERS[0], S.find, FIND_NUMBERS[1]);
-  // un bouton par shooting, dans l'ordre reçu (du plus récent au plus ancien) ; « / » devant son chemin : celui du dossier choisi
+  // une ligne par shooting, dans l'ordre reçu (du plus récent au plus ancien) ; « / » devant son chemin : celui du dossier choisi
   // lui-même est vide, comme « Toutes »
   const shoots = new Map(S.favs.map(p => [p.shoot_rel, shootOf(p)]));
-  if (!keep || !shoots.has(S.favShoot.slice(1))) S.favShoot = '';
-  const pick = (rel, name) => `<button data-favshoot="${esc(rel)}">${esc(name)}<span class="n"></span></button>`; // le nombre : voir paintCounts
+  S.favShoot = shoots.has(chosen.slice(1)) ? chosen : '';
+  const pick = (rel, name, ic) => `<button class="row" data-favshoot="${esc(rel)}" title="${esc(name)}">${icon(ic)}<b>${esc(name)}</b><span class="n"></span></button>`; // le nombre : voir paintCounts
   view.innerHTML = `
-    <header class="page"><h1>${tr('Favoris')}</h1><p id="favCount"></p></header>
-    ${shoots.size > 1 ? `<nav class="cats favShoots" aria-label="Collections">${pick('', tr('Toutes'))}${[...shoots].map(([rel, name]) => pick(`/${rel}`, name)).join('')}</nav>` : ''}
-    <div class="tools glass">${crumb(tr('Favoris'))}${sortTool()}${sizeTool()}${more()}</div>
-    <div class="gridWrap"><div class="grid" id="grid" aria-label="Photos" aria-multiselectable="true"></div></div>`;
+    <header class="head"><div class="who"><h1>${tr('Favoris')}</h1><p id="favCount"></p></div></header>
+    <main class="gridWrap pane"><div class="grid" id="grid" aria-label="Photos" aria-multiselectable="true"></div></main>`;
+  drawFilters(`<div class="favShoots">${pick('', tr('Toutes les collections'), 'heart')}${[...shoots].map(([rel, name]) => pick(`/${rel}`, name, 'albums')).join('')}</div>`);
+  drawPanels();
   drawGrid();
-  watchStuck();
-  scrollTo(0, keep?.y ?? 0);
+  scrollPane(keep?.y ?? was?.y ?? 0);
+  needAlbums();
 }
 
 // le même cœur pour la marque, le bouton au survol et le plein écran
-const HEART_PATH = '<path d="M12 20.8C9 18.4 2.8 14 2.8 8.9c0-3 2.2-5.1 4.9-5.1 1.8 0 3.4 1 4.3 2.5.9-1.5 2.5-2.5 4.3-2.5 2.7 0 4.9 2.1 4.9 5.1 0 5.1-6.2 9.5-9.2 11.9z"/>';
-const HEART = `<svg class="heart" viewBox="0 0 24 24">${HEART_PATH}</svg>`;
-// cadre d'une photo gardée (il suit l'arrondi), barre d'une photo rejetée (étirée à la taille de la vignette)
-const KEPT = '<i class="pencil"></i>';
-const REJECTED = '<svg class="slash" viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M9 9 91 91"/></svg>';
+const HEART = '<svg class="heart" viewBox="0 0 24 24"><use href="#i-heart"/></svg>';
+// les drapeaux d'une photo gardée ou rejetée ; celle-ci est aussi en retrait (voir .rej)
+const KEPT = icon('keptOn', ' flag kept'), REJECTED = icon('rejected', ' flag');
 // « ± », le badge de développement de Lightroom, puis les étoiles : les mêmes que dans Lightroom, dans le .xmp du RAW.
 const stars = n => count(n, 'étoile');
 const lrText = p => [p.stars && stars(p.stars), p.developed && tr('retouchée dans Lightroom')].filter(Boolean).join(', ');
@@ -559,60 +697,46 @@ const exported = p => Object.keys(p.files).some(k => k !== 'raw' && k !== 'boiti
 const hasExport = p => S.shoot && S.tab === 'raws' && exported(p);
 const mixed = () => S.shoot.raws.some(exported) && !S.shoot.raws.every(exported);
 const exportedTag = () => `<i class="exp" title="${tr('Ce RAW a déjà un export : R le montre dans la photo ouverte')}">${tr('exporté')}</i>`;
-const marks = p => (p.flag === 1 ? KEPT : p.flag === 2 ? REJECTED : '') + (p.fav ? HEART : '') +
-  `<span class="corner">${hasExport(p) ? exportedTag() : ''}${lightroom(p)}</span>`;
+// en bas à gauche le drapeau et les étoiles, en bas à droite le cœur, en haut à droite l'export (et le format, en grille carrée)
+const rating = p => `${p.flag === 1 ? KEPT : p.flag === 2 ? REJECTED : ''}${lightroom(p)}`;
+const formatOf = p => p.src.split('.').pop().toUpperCase();
+const marks = p => `<span class="foot">${rating(p)}</span>${p.fav ? HEART : ''}<span class="corner">${hasExport(p) ? exportedTag() : ''}<b class="fmt">${esc(formatOf(p))}</b></span>`;
 // Ce qu'un lecteur d'écran dit d'une photo : « DSC00949, gardée, favori ». `rank` : sa place, quand elle est ouverte.
 const describe = (p, rank) => [S.shoot ? p.name : `${shootOf(p)}, ${p.name}`, rank, tr(['à trier', 'gardée', 'rejetée'][p.flag]), p.fav && tr('favori'),
   (p.blank || p.unreadable === p.src) && tr('aperçu illisible'), p.burst && tr`rafale, photo ${p.burst.i} sur ${p.burst.n}`, hasExport(p) && tr('exporté'), lrText(p)].filter(Boolean).join(', ');
 const tileClass = p => `tile${p.flag === 2 ? ' rej' : ''}${S.sel.has(p.key) ? ' sel' : ''}${p.burst ? ' burst' : ''}`;
 
-// Le nombre de photos de l'onglet derrière chaque filtre : l'avancement du tri sans cliquer.
-// Rien tant que rien n'est trié ; sinon le même nombre de chiffres dans chaque onglet, pour que la barre ne bouge pas de l'un à
-// l'autre. Recompté à chaque marquage (voir mark).
+// Le nombre de photos de l'onglet derrière chaque filtre : l'avancement du tri sans cliquer. Recompté à chaque marquage (voir mark).
 // Page Favoris : leur nombre, en tout et par collection ; une collection qui n'en a plus s'en va.
 function paintCounts() {
   const total = $('#favCount');
   if (total) {
     const favs = S.favs.filter(p => p.fav);
     total.textContent = favs.length ? tr`${count(favs.length, 'photo')}, toutes collections confondues` : '';
-    for (const b of view.querySelectorAll('[data-favshoot]:not([data-favshoot=""])')) {
-      const n = favs.filter(p => `/${p.shoot_rel}` === b.dataset.favshoot).length;
+    for (const b of document.querySelectorAll('[data-favshoot]')) {
+      const n = b.dataset.favshoot ? favs.filter(p => `/${p.shoot_rel}` === b.dataset.favshoot).length : favs.length;
       $('.n', b).textContent = nb(n);
       b.hidden = !n && b.dataset.favshoot !== S.favShoot;
     }
-    return;
-  }
-  if (!S.shoot) return;
-  paintLightroom(); // la première étoile montre son filtre
-  for (const b of view.querySelectorAll('[data-filter]')) {
-    const k = b.dataset.filter, n = $('.n', b);
-    const counts = k === 'all' ? [] : lists().map(all => all.filter(FILTERS[k][1]).length);
-    const told = k === 'todo' ? lists().some((all, i) => counts[i] < all.length) : counts.some(Boolean);
-    n.textContent = told && S.tab !== 'videos' ? nb(S.shoot[S.tab].filter(FILTERS[k][1]).length) : '';
-    n.dataset.wide = told ? nb(Math.max(...counts)) : '';
-  }
-}
-
-// La barre d'une collection garde sa taille d'un onglet à l'autre : ce qui ne sert pas à l'onglet affiché s'y éteint (inert) au lieu
-// de partir, et un nombre y a la place du plus long (data-wide).
-const lists = () => [S.shoot.exports, S.shoot.raws].filter(all => all.length);
-const lightroomed = () => lists().some(all => all.some(rated));
-function paintLightroom() {
-  const lr = $('#lrFilter');
-  if (!lr) return;
-  lr.hidden = localStorage.lrFilter === '' || !lightroomed();
-  lr.inert = S.tab === 'videos' || !S.shoot[S.tab].some(rated);
+  } else if (S.shoot) {
+    for (const b of document.querySelectorAll('[data-filter]')) $('.n', b).textContent = S.tab === 'videos' ? '' : nb(S.shoot[S.tab].filter(FILTERS[b.dataset.filter][1]).length);
+    paintRow();
+  } else return;
+  const all = S.shoot ? S.shoot[S.tab] : S.favs, lr = $('#lrFilter');
+  lr.inert = S.tab === 'videos' && !!S.shoot || !all.some(rated); // la première étoile l'allume
 }
 
 // Onglet Vidéos : une simple liste ; un clic ouvre la vidéo dans le lecteur de Windows.
 const megabytes = n => (n >= 1e9 ? tr`${nb(n / 1e9, { maximumFractionDigits: 1 })} Go` : tr`${nb(Math.max(1, Math.round(n / 1e6)))} Mo`);
 function drawVideos() {
+  if (S.sel.size) clearSel();
   S.list = [];
   $('#grid').role = null; // une simple liste de boutons
-  $('.tools').classList.add('videosTab');
-  for (const el of $('.tools').querySelectorAll('.filters, .lrFilter, .expFilter, .sort, .size')) el.inert = true;
-  $('#copyKept').hidden = true;
+  $('#filterList').inert = true;
+  document.body.classList.add('videosTab');
+  $('#copyKept').classList.add('off');
   paintCounts();
+  paintShown();
   for (const b of view.querySelectorAll('[data-tab]')) b.setAttribute('aria-pressed', b.dataset.tab === S.tab);
   $('#grid').innerHTML = `<ul class="videos">${S.shoot.videos.map(v => `
     <li><button data-video="${esc(v.rel)}" title="${tr('Ouvrir dans le lecteur vidéo')}">
@@ -622,6 +746,7 @@ function drawVideos() {
 
 // « Trier par » : un choix retenu pour les collections, un autre pour les favoris, d'abord rangés par collection comme Rust les donne.
 const SORTS = { shoot: 'Collection', new: 'Les plus récentes d’abord', old: 'Les plus anciennes d’abord', stars: 'Nombre d’étoiles' };
+const SORT_SHORT = { shoot: 'Collection', new: 'Récentes', old: 'Anciennes', stars: 'Étoiles' }; // sur le bouton
 const sortKey = () => (S.shoot ? 'sort' : 'sortFavs');
 const sortBy = () => localStorage[sortKey()] ?? (S.shoot ? 'old' : 'shoot');
 // Sans heure lue, une photo va à la fin, dans les deux sens. À égalité, l'ordre reçu (celui du boîtier, voir capture_order) départage.
@@ -640,38 +765,33 @@ const sortMenu = () => Object.entries(SORTS).filter(([k]) => k !== 'shoot' || !S
   run: () => {
     localStorage[sortKey()] = k;
     drawGrid();
+    scrollPane(0);
   },
 }));
 
 const rated = p => p.stars || p.developed;
 function drawGrid() {
   if (S.shoot && S.tab === 'videos') return drawVideos();
-  $('.tools')?.classList.remove('videosTab');
-  for (const el of view.querySelectorAll('.tools [inert]')) el.inert = false;
+  document.body.classList.remove('videosTab');
+  $('#filterList').inert = false;
   const grid = $('#grid');
   const all = S.shoot ? S.shoot[S.tab] : S.favs;
   if (!S.shoot && !all.some(p => p.fav && `/${p.shoot_rel}` === S.favShoot)) S.favShoot = ''; // plus aucun favori dans celle-là
-  // filtres Lightroom : proposés quand la collection a des photos notées ou développées ; « Plus » les replie
-  const lr = $('#lrFilter');
-  if (lr) {
-    paintLightroom();
-    if (lr.hidden || lr.inert) Object.assign(S, { minStars: 0, dev: false });
-    for (const b of lr.querySelectorAll('[data-stars]')) {
-      b.classList.toggle('on', +b.dataset.stars <= S.minStars); // allumées jusqu'à l'étoile choisie
-      b.setAttribute('aria-pressed', +b.dataset.stars === S.minStars); // seule l'étoile choisie est « enfoncée » : c'est elle qu'un reclic relâche
-    }
-    $('[data-dev]', lr).setAttribute('aria-pressed', S.dev);
+  // plus une étoile dans la collection : le filtre s'éteint, sinon la prochaine posée cacherait tout le reste
+  if (!inPage().some(rated)) Object.assign(S, { minStars: 0, dev: false });
+  // un filtre éteint pour cet onglet ne filtre pas, mais reste choisi pour l'autre
+  const some = all.some(rated), minStars = some ? S.minStars : 0, dev = some && S.dev;
+  for (const b of document.querySelectorAll('[data-stars]')) {
+    b.classList.toggle('on', +b.dataset.stars <= S.minStars); // allumées jusqu'à l'étoile choisie
+    b.setAttribute('aria-pressed', +b.dataset.stars === S.minStars); // seule l'étoile choisie est « enfoncée » : c'est elle qu'un reclic relâche
   }
-  // RAW exportés ou non : proposé quand la collection a des deux
-  const ex = $('#expFilter');
+  $('[data-dev]').setAttribute('aria-pressed', S.dev);
+  // RAW exportés ou non : utile quand la collection a des deux
+  const ex = $('#expFilter'), exp = S.shoot && S.tab === 'raws' && mixed() ? S.exp : '';
   if (ex) {
-    ex.hidden = localStorage.expFilter === '' || !mixed();
-    ex.inert = S.tab !== 'raws';
-    if (ex.hidden || ex.inert) S.exp = '';
+    ex.inert = S.tab !== 'raws' || !mixed();
     for (const b of ex.querySelectorAll('[data-exp]')) b.setAttribute('aria-pressed', b.dataset.exp === S.exp);
   }
-  S.size = sizeFor();
-  if ($('#size')) $('#size').value = S.size;
   paintSize();
   // numéros tapés ou collés (« 9349 9351 », « A7V09349, A7V09351 » de « Copier les noms », « A7V09349.ARW ») : ces photos seulement
   // le tiret ne sépare pas : des noms en contiennent
@@ -679,9 +799,12 @@ function drawGrid() {
   const before = S.list, held = focusedTile();
   // page Favoris : un favori retiré disparaît au dessin suivant (fermeture du plein écran, autre shooting choisi)
   S.list = sortPhotos(all.filter(p => (S.shoot || (p.fav && (!S.favShoot || `/${p.shoot_rel}` === S.favShoot))) &&
-    FILTERS[S.filter][1](p) && p.stars >= S.minStars && (!S.dev || p.developed) &&
-    (!S.exp || exported(p) === (S.exp === 'yes')) && (!wanted.length || wanted.some(t => fold(p.name).includes(t)))));
+    FILTERS[S.filter][1](p) && p.stars >= minStars && (!dev || p.developed) &&
+    (!exp || exported(p) === (exp === 'yes')) && (!wanted.length || wanted.some(t => fold(p.name).includes(t)))));
   $('.sort').title = tr`Trier par : ${tr(SORTS[sortBy()])}`;
+  $('#sortName').textContent = tr(SORT_SHORT[sortBy()]);
+  // des numéros introuvables ici, mais présents dans la collection : le dire, et y mener
+  S.elsewhere = !S.list.length && wanted.length ? inPage().filter(p => (S.shoot || p.fav) && wanted.some(t => fold(p.name).includes(t))) : [];
   // une photo sortie de la liste quitte la sélection : un geste ne touche que ce qui se voit coché
   if (S.sel.size) {
     const here = new Set(S.list.map(p => p.key));
@@ -689,12 +812,14 @@ function drawGrid() {
     drawSel();
   }
   for (const b of view.querySelectorAll('[data-tab]')) b.setAttribute('aria-pressed', b.dataset.tab === S.tab);
-  for (const b of view.querySelectorAll('[data-filter]')) b.setAttribute('aria-pressed', b.dataset.filter === S.filter);
-  for (const b of view.querySelectorAll('[data-favshoot]')) b.setAttribute('aria-pressed', b.dataset.favshoot === S.favShoot);
+  // « Toutes » n'est allumé que si rien ne filtre
+  for (const b of document.querySelectorAll('[data-filter]')) b.setAttribute('aria-pressed', b.dataset.filter === S.filter && (S.filter !== 'all' || !filtering()));
+  for (const b of document.querySelectorAll('[data-favshoot]')) b.setAttribute('aria-pressed', b.dataset.favshoot === S.favShoot);
   paintCounts();
+  paintShown(all.length);
   const kept = $('#copyKept');
   if (kept) {
-    kept.hidden = S.filter !== 'kept' || !S.list.length;
+    kept.classList.toggle('off', S.filter !== 'kept' || !S.list.length); // sa place reste : le titre et les onglets ne bougent pas
     kept.disabled = copying;
     kept.textContent = S.list.length > 1 ? tr`Copier ces ${nb(S.list.length)} photos…` : tr('Copier cette photo…');
   }
@@ -704,20 +829,53 @@ function drawGrid() {
   // Une liste d'options : le lecteur d'écran dit la photo, sa place et si elle est cochée, et laisse passer les touches du tri.
   // Un seul arrêt Tab, la dernière photo encadrée (voir focusin) ; coche et cœur sont pour la souris : F et le menu font ces gestes.
   grid.role = S.list.length ? 'listbox' : null;
+  grid.classList.toggle('square', S.mode === 'square');
   grid.innerHTML = S.list.map((p, i) => `
     <figure class="${tileClass(p)}${starts[i] ? ' burstStart' : ''}${ends[i] ? ' burstEnd' : ''}" data-i="${i}" tabindex="${i ? -1 : 0}" role="option" aria-selected="${S.sel.has(p.key)}" aria-label="${esc(describe(p))}">
       ${starts[i] ? `<span class="burstN" aria-hidden="true" title="${tr`Rafale de ${p.burst.n} photos`}">${p.burst.n}</span>` : ''}
       <img loading="lazy" decoding="async" src="${esc(url('t', p.src, p.version))}" alt="" draggable="false">
       <button class="check" tabindex="-1" aria-label="${tr`Sélectionner ${esc(p.name)}`}" aria-pressed="${S.sel.has(p.key)}"></button>
-      <button class="favBtn" tabindex="-1" aria-label="${tr('Favori')}" title="${tr('Favori (F)')}" aria-pressed="${p.fav}"><svg viewBox="0 0 24 24" aria-hidden="true">${HEART_PATH}</svg></button>
+      <button class="favBtn" tabindex="-1" aria-label="${tr('Favori')}" title="${tr('Favori (F)')}" aria-pressed="${p.fav}">${icon('heart')}</button>
       <figcaption>${esc(S.shoot ? p.name : `${shootOf(p)}, ${p.name}`)}</figcaption>
       <span class="marks" aria-hidden="true">${marks(p)}</span>
     </figure>`).join('') ||
-    `<p class="empty">${wanted.length ? tr('Aucune photo ne porte ces numéros ici.') : S.minStars || S.dev || S.exp ? tr('Aucune photo ne passe ces filtres.') : S.shoot ? tr(FILTERS[S.filter][2]) : `${tr('Vos favoris apparaîtront ici. Dans une collection, survolez une photo, puis cliquez sur le cœur ou appuyez sur F.')}</p>
-    <p class="noFavs"><a class="btn primary" href="#/">${tr('Voir les collections')}</a>`}</p>`;
+    `<p class="empty">${S.elsewhere.length ? tr`${count(S.elsewhere.length, 'photo')} trouvée${S.elsewhere.length > 1 ? 's' : ''}, cachée${S.elsewhere.length > 1 ? 's' : ''} par les filtres ou dans un autre onglet.` : wanted.length ? tr('Aucune photo ne porte ces numéros ici.') : S.minStars || S.dev || S.exp ? tr('Aucune photo ne passe ces filtres.') : S.shoot ? tr(FILTERS[S.filter][2]) : tr('Vos favoris apparaîtront ici. Dans une collection, survolez une photo, puis cliquez sur le cœur ou appuyez sur F.')}</p>
+    ${S.elsewhere.length ? `<p class="next"><button class="btn primary" data-do="showFound">${tr('Montrer')}</button></p>`
+      : S.minStars || S.dev || S.exp ? `<p class="next"><button class="btn primary" data-do="noFilters">${tr('Effacer les filtres')}</button></p>`
+      : S.shoot || wanted.length ? '' : `<p class="next noFavs"><a class="btn primary" href="#/">${tr('Voir les collections')}</a></p>`}`;
   layout();
   if (S.list.length !== before.length) say(S.list.length ? count(S.list.length, 'photo') : $('.empty', grid).textContent);
   if (held) refocus(grid.children[place(before, +held.dataset.i)]);
+}
+
+/** Barre du bas : combien de photos sont montrées, sur combien ; le bouton qui les rend toutes dès que quelque chose filtre. */
+function paintShown(all = S.shoot?.[S.tab].length ?? 0) {
+  $('#shownCount').textContent = S.shoot && S.tab === 'videos' ? count(all, 'vidéo') : S.list.length < all ? tr`${nb(S.list.length)} sur ${nb(all)}` : count(all, 'photo');
+  for (const b of document.querySelectorAll('[data-do=noFilters]:not(.primary)')) b.hidden = !filtering() || !!S.shoot && S.tab === 'videos';
+  $('[data-panel=filters]').classList.toggle('active', !!filtering());
+  for (const b of $('.modes').children) b.setAttribute('aria-pressed', b.dataset.mode === S.mode);
+}
+function setFilters(change) {
+  if (!lb.hidden) closeLb(); // elle peut ne plus passer le filtre : la grille montre ce qu'il donne
+  // la photo qu'on avait sous les yeux y reste, ou sa voisine ; tout remontré, celle d'avant les filtres
+  const before = S.list, whole = !filtering();
+  let at = eyed();
+  if (whole) S.eye = before[at]?.key;
+  Object.assign(S, change);
+  drawGrid();
+  if (!whole && !filtering() && at < 0) at = S.list.findIndex(p => p.key === S.eye);
+  else at = at < 0 ? -1 : place(before, at);
+  at > 0 ? toTop(at) : scrollPane(0);
+}
+/** La première vignette visible, ou -1 en haut de la page. */
+function topTile() {
+  const tiles = scrolled() ? view.querySelectorAll('.tile, .cover') : [], top = pane()?.getBoundingClientRect().top;
+  let a = 0, b = tiles.length;
+  while (a < b) {
+    const mid = (a + b) >> 1;
+    tiles[mid].getBoundingClientRect().bottom > top + 1 ? (b = mid) : (a = mid + 1);
+  }
+  return a < tiles.length ? a : -1;
 }
 
 // Dans la liste affichée (`list`), la place de la photo `at` de la liste d'avant ; partie, celle qui la suivait, sinon la dernière.
@@ -727,17 +885,35 @@ function place(before, at, list = S.list) {
   return next ? here.get(next.key) : list.length - 1;
 }
 
-// Rangées justifiées : on remplit une rangée jusqu'à ce que sa hauteur passe sous la hauteur voulue.
-// Les proportions de chaque photo sont respectées, sans recadrage.
+// Grille de photos, en rangées justifiées : on remplit une rangée jusqu'à ce que sa hauteur passe sous la hauteur voulue.
+// Les proportions de chaque photo sont respectées, sans recadrage. En grille carrée, c'est shoot.css qui range.
 function layout() {
-  if (document.body.dataset.view === 'import') return layoutImport();
   const grid = $('#grid');
-  // de quoi garder la barre collée en haut quand un filtre ne laisse que quelques photos : sinon la page remonte, et la barre redescend
-  if (grid && S.shoot) grid.parentElement.style.minHeight = `calc(100vh - ${$('.tools').offsetHeight + 12}px)`;
-  if (grid && S.list.length) justify(grid, S.list);
+  if (document.body.dataset.view === 'import') layoutImport();
+  else if (grid && S.list.length) {
+    grid.style.setProperty('--cell', `${S.size}px`);
+    if (S.mode !== 'square') justify(grid, S.list);
+  }
+  // taille, panneau ou fenêtre changés : la première photo visible le reste
+  if (!eye?.el.isConnected) return;
+  const r = eye.el.getBoundingClientRect();
+  pane().scrollTop += r.top + eye.part * r.height - pane().getBoundingClientRect().top;
+  eye.y = scrolled();
 }
+let eye = null; // la première vignette visible, et la part d'elle déjà passée sous l'en-tête
+const eyed = () => (scrolled() && eye?.el.isConnected ? +eye.el.dataset.i : -1);
+function toTop(i) {
+  const el = $('#grid').children[i];
+  el.scrollIntoView();
+  eye = { el, part: 0, y: scrolled() };
+}
+view.addEventListener('scroll', () => {
+  if (eye?.el.isConnected && Math.abs(scrolled() - eye.y) < 1) return; // notre propre défilement : la même photo, sans dériver
+  const el = view.querySelectorAll('.tile, .cover')[topTile()], r = el?.getBoundingClientRect();
+  eye = el ? { el, part: (pane().getBoundingClientRect().top - r.top) / r.height, y: scrolled() } : null;
+}, true);
 function justify(grid, photos) {
-  const width = grid.clientWidth, gap = 6;
+  const width = grid.clientWidth, gap = 4;
   let row = [], sum = 0;
   const flush = h => {
     for (const [tile, r] of row) {
@@ -758,6 +934,11 @@ function justify(grid, photos) {
 }
 
 function refreshTile(p) {
+  const shot = $('#film').children[S.shots.indexOf(p)];
+  if (shot) {
+    shot.classList.toggle('rej', p.flag === 2);
+    $('.foot', shot).innerHTML = rating(p);
+  }
   const tile = $('#grid')?.children[S.list.indexOf(p)];
   if (!tile?.classList.contains('tile')) return;
   tile.classList.toggle('rej', p.flag === 2);
@@ -775,11 +956,15 @@ function paintSelStars() {
 }
 
 function drawSel() {
-  $('#selbar').hidden = !S.sel.size;
+  document.body.classList.toggle('picking', S.sel.size > 0);
+  $('#selbar').inert = !S.sel.size;
+  if (!S.sel.size) S.span = [];
   paintSelStars();
   const was = $('#selCount').textContent, now = tr`${count(S.sel.size, 'photo')} sélectionnée${S.sel.size > 1 ? 's' : ''}`;
   if (was && was !== now) say(now);
   $('#selCount').textContent = now;
+  $('#selCount').dataset.n = nb(S.sel.size); // tout ce qui tient dans une petite fenêtre
+  $('#selCount').dataset.mid = tr`${nb(S.sel.size)} cochée${S.sel.size > 1 ? 's' : ''}`;
   $('#grid')?.classList.toggle('selecting', S.sel.size > 0);
 }
 
@@ -791,12 +976,22 @@ function select(i, on) {
   $('.check', tile).setAttribute('aria-pressed', on);
 }
 
+/** Un clic coche ou décoche. `range` (Maj) : tout ce qui va de la dernière photo cochée à celle-ci ; plus près, la plage raccourcit. */
 function toggleSel(i, range) {
-  const on = !S.sel.has(S.list[i].key);
-  const last = range ? S.list.findIndex(p => p.key === S.last) : -1; // plus dans la liste : un clic simple
-  const from = last < 0 ? i : Math.min(i, last), to = Math.max(i, last);
-  for (let j = from; j <= to; j++) select(j, on);
-  S.last = S.list[i].key;
+  let last = range ? S.list.findIndex(p => p.key === S.last) : -1; // plus dans la liste : un clic simple
+  if (range && last < 0) last = +(focusedTile()?.dataset.i ?? -1); // rien de coché : depuis la photo encadrée
+  if (last < 0) {
+    select(i, !S.sel.has(S.list[i].key));
+    S.span = [];
+  } else {
+    for (const j of S.span ?? []) if (S.list[j]) select(j, false);
+    S.span = [];
+    for (let j = Math.min(i, last); j <= Math.max(i, last); j++) {
+      if (j !== last && !S.sel.has(S.list[j].key)) S.span.push(j); // celles que la plage ajoute : les siennes seules s'enlèvent
+      select(j, true);
+    }
+  }
+  S.last = S.list[last < 0 ? i : last].key;
   drawSel();
 }
 
@@ -807,16 +1002,26 @@ function clearSel() {
   drawSel();
 }
 
-/** `choices` : [valeur, texte, explication]. `last` : le choix proposé d'office, qu'`Entrée` valide. */
-function ask(choices, last) {
-  const dlg = $('#askDlg');
-  const first = choices.some(([value]) => value === last) ? last : choices[0]?.[0];
-  $('#askChoices').innerHTML = choices.map(([value, label, about]) =>
-    `<button class="btn${value === first ? ' primary' : ''}" value="${value}">${esc(label)}${about ? `<small>${esc(about)}</small>` : ''}</button>`).join('');
+/** La version à copier (voir copyChoices), et si les rejetées en sont. `Entrée` valide le choix de la dernière fois. Rend [choix, photos]. */
+function ask(picked) {
+  const dlg = $('#askDlg'), rejected = picked.filter(p => p.flag === 2).length, box = $('#askSpare input');
+  $('#askSpare').hidden = !rejected || rejected === picked.length;
+  $('#askSpare span').textContent = tr(rejected > 1 ? 'Sans les photos rejetées' : 'Sans la photo rejetée');
+  $('#askWhat').textContent = count(picked.length, 'photo') + (rejected ? tr`, dont ${nb(rejected)} rejetée${rejected > 1 ? 's' : ''}` : '') + '.';
+  box.checked = false;
+  const chosen = () => (box.checked ? picked.filter(p => p.flag !== 2) : picked);
+  const draw = () => {
+    const choices = copyChoices(chosen()), last = localStorage.copyKind;
+    const first = choices.some(([value]) => value === last) ? last : choices[0]?.[0];
+    $('#askChoices').innerHTML = choices.map(([value, label, about]) =>
+      `<button class="btn${value === first ? ' primary' : ''}" value="${value}">${esc(label)}${about ? `<small>${esc(about)}</small>` : ''}</button>`).join('');
+  };
+  box.onchange = draw;
+  draw();
   dlg.returnValue = '';
   dlg.showModal();
   $('#askChoices .primary')?.focus();
-  return new Promise(done => dlg.addEventListener('close', () => done(dlg.returnValue), { once: true }));
+  return new Promise(done => dlg.addEventListener('close', () => done([dlg.returnValue, chosen()]), { once: true }));
 }
 
 // Ce que chaque choix copie pour une photo. « send » : l'export qui s'ouvre partout, sinon l'image de l'appareil, à côté du RAW ou
@@ -845,8 +1050,8 @@ function copyChoices(picked) {
     .map(([k, label, why, has]) => [k, has === total ? label : tr`${label} (${count(has, 'photo')} sur ${total})`, why]);
 }
 
-async function copyPhotos(picked) {
-  const kind = await ask(copyChoices(picked), localStorage.copyKind);
+async function copyPhotos(all) {
+  const [kind, picked] = await ask(all);
   if (!kind) return;
   localStorage.copyKind = kind;
   const dest = await call('pick_folder', { title: tr('Choisir un dossier') });
@@ -947,17 +1152,21 @@ let pointer = null; // dernière position du pointeur sur la photo : Espace y zo
 // `shots` : la grille entière, ou la sélection seule (voir openSel). La photo ouverte se lit toujours dans S.shots, une vignette dans S.list.
 function openLb(i, shots = S.list) {
   S.lb = i;
+  S.only = shots !== S.list;
   S.shots = shots;
   switched = performance.now();
   lb.hidden = false;
-  view.inert = $('.bar').inert = $('#selbar').inert = true;
+  view.inert = dock.inert = true;
+  $('#goBack').disabled = false;
+  $('#lbInfo').hidden = !S.info;
+  S.marked = 0; // marques posées depuis, moins celles annulées ou refusées (voir closeLb)
   lb.focus();
   Object.assign(Z, { z: 1, x: 0, y: 0 }); // une photo ouverte depuis la grille se montre entière
   showLb();
 }
 
 // Entrée, des photos cochées : elles seules, en grand. Une flèche passe de l'une à l'autre, sans tout ce qui les sépare dans la grille.
-const onlySel = () => S.shots !== S.list;
+const onlySel = () => S.only;
 const openSel = () => openLb(0, S.list.filter(p => S.sel.has(p.key)));
 const openSelItem = () => ({ text: 'Ouvrir seulement ces photos', hint: 'Entrée', run: openSel, disabled: S.sel.size < 2 });
 
@@ -965,10 +1174,11 @@ function closeLb() {
   if (lb.hidden) return;
   stopShow();
   clearTimeout(settle);
-  const p = S.shots[S.lb];
+  const p = S.shots[S.lb], compared = onlySel() && S.marked > 0;
   switched = performance.now();
   lb.hidden = true;
-  view.inert = $('.bar').inert = $('#selbar').inert = false;
+  view.inert = dock.inert = false;
+  if (compared) clearSel(); // comparées et triées : encore cochées, la touche suivante les remarquerait toutes
   S.lb = -1;
   S.shots = [];
   lbImg.removeAttribute('src');
@@ -976,6 +1186,9 @@ function closeLb() {
   // les voisines et l'original, décodés en pleine définition (plus de 100 Mo chacun), ne restent pas en mémoire
   S.pre = [];
   S.original = null;
+  $('#film').textContent = '';
+  S.filmOf = null;
+  paintPlace();
   // le tri a pu faire sortir des photos du filtre en cours (ou des favoris), les étoiles changer leur place : la grille se remet à jour à la fermeture
   const before = S.list, at = before.indexOf(p);
   if ((S.filter !== 'all' || S.minStars || !S.shoot || sortBy() === 'stars') && $('#grid')) drawGrid();
@@ -1060,18 +1273,24 @@ const speed = t => {
   const inv = 1 / t;
   return t < 0.4 && Math.abs(inv - Math.round(inv)) < 0.05 * inv ? `1/${Math.round(inv)} s` : `${num(t)} s`;
 };
-function shotText(x, p) {
-  if (x === undefined) return '…';
-  const time = (x?.date || p.date)?.slice(11, 19);
-  const parts = x ? [x.exposure && speed(x.exposure), x.aperture && `f/${num(x.aperture)}`, x.iso && `ISO ${x.iso}`,
-    x.focal && `${num(x.focal)} mm`, time, x.lens] : [time];
-  return parts.filter(Boolean).join(' · ') || tr('Aucun réglage de prise de vue dans ce fichier');
+// Le panneau de droite : prise de vue, puis le fichier.
+function infoHTML(x, p) {
+  const day = x?.date || p.date, lines = (rows, name) => `<dl${name ? ` class="${name}"` : ''}>${rows.filter(([, v]) => v).map(([k, v]) => `<dt>${tr(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
+  const shot = x && [x.exposure && speed(x.exposure), x.aperture && `f/${num(x.aperture)}`, x.iso && `ISO ${x.iso}`, x.focal && `${num(x.focal)} mm`];
+  const none = x !== undefined && !shot?.some(Boolean) && !x?.lens;
+  return `<h2>${tr('Informations')}</h2>
+    <div class="shot">${none ? `<p class="hint">${tr('Aucun réglage de prise de vue dans ce fichier')}</p>` : `<ul>${(shot || ['…', '…', '…', '…']).map(v => `<li>${esc(v || '–')}</li>`).join('')}</ul><p>${esc(x?.lens || '')}</p>`}</div>
+    ${lines([['Nom', p.name], ['Format', Object.values(p.files).map(f => f.split('.').pop().toUpperCase()).join(', ')], ['Dimensions', p.real ? p.real.join(' × ') : `${p.w} × ${p.h}`],
+      ['Prise le', day && !isNaN(when({ date: day })) ? longDate(when({ date: day })) : ''], ['Heure', day?.slice(11, 19)], ['Collection', shootOf(p)],
+      ['Lightroom', p.developed && tr('Retouchée')], ['Dossier', p.src.split('/').slice(0, -1).join(' › ')]])}`;
 }
 function paintInfo(p) {
-  const el = $('#lbName .info');
-  if (!el) return;
+  const el = $('#lbInfo');
+  el.hidden = !S.info;
+  $('#lbInfoBtn').setAttribute('aria-pressed', S.info);
+  if (!S.info) return;
   const file = p.files.raw || p.src;
-  el.textContent = shotText(INFO.get(file), p);
+  el.innerHTML = infoHTML(INFO.get(file), p);
   // flèche maintenue : on attend que la photo se pose avant de lire le fichier
   clearTimeout(infoWait);
   if (INFO.has(file)) return;
@@ -1086,6 +1305,35 @@ function toggleInfo() {
   paintLb();
 }
 
+// ---------- pellicule : les photos que les flèches parcourent
+const SHOT = 96; // largeur d'une case (voir #film, overlay.css)
+function drawFilm() {
+  const film = $('#film');
+  film.hidden = !S.film;
+  $('#lbFilm').setAttribute('aria-pressed', S.film);
+  if (!S.film) return;
+  if (S.filmOf !== S.shots) {
+    S.filmOf = S.shots;
+    film.innerHTML = S.shots.map((p, i) => `<button tabindex="-1" data-shot="${i}"${p.flag === 2 ? ' class="rej"' : ''}><img loading="lazy" decoding="async" src="${esc(url('t', p.src, p.version))}" alt="" draggable="false"><span class="foot">${rating(p)}</span></button>`).join('');
+  }
+  $('.here', film)?.classList.remove('here');
+  film.children[S.lb]?.classList.add('here');
+  film.scrollLeft = 6 + S.lb * SHOT - (film.clientWidth - SHOT) / 2; // 6 : marge de #film
+}
+$('#film').addEventListener('click', e => {
+  const shot = e.target.closest('[data-shot]');
+  if (shot) step(+shot.dataset.shot - S.lb);
+});
+$('#film').addEventListener('wheel', e => {
+  e.preventDefault();
+  e.currentTarget.scrollLeft += e.deltaY || e.deltaX;
+}, { passive: false });
+$('#lbFilm').onclick = () => {
+  S.film = !S.film;
+  localStorage.film = S.film ? '1' : '';
+  drawFilm();
+};
+
 function paintLb() {
   const p = S.shots[S.lb], at = S.lb + 1, n = S.shots.length;
   const rank = onlySel() ? tr`${at} sur ${n} sélectionnée${n > 1 ? 's' : ''}` : tr`${at} sur ${n}`;
@@ -1096,8 +1344,9 @@ function paintLb() {
     : p.real ? `<em>${tr`Aperçu ${p.w} × ${p.h}, la photo fait ${p.real.join(' × ')}`}</em>` : '';
   // dans les favoris, le nom du shooting mène à ce shooting
   const where = S.shoot ? '' : `<a class="toShoot" href="#/s/${encodeURIComponent(p.shoot_rel)}" title="${tr('Ouvrir cette collection')}">${esc(shootOf(p))}</a> `;
-  $('#lbName').innerHTML = `<span class="who">${where}<span>${esc(p.name)}</span>${alt}</span> <span class="state"><span>${rank}</span>${burst} ${state}${lightroom({ ...p, stars: 0 })}</span>${S.info ? '<small class="info"></small>' : ''}`;
-  if (S.info) paintInfo(p);
+  $('#lbName').innerHTML = `<span class="who">${where}<span>${esc(p.name)}</span>${alt}</span> <span class="state"><span>${rank}</span>${burst} ${state}${lightroom({ ...p, stars: 0 })}</span>`;
+  paintInfo(p);
+  drawFilm();
   // le même texte nomme l'image et s'annonce quand il change : autre photo, autre marque
   const said = describe(p, rank);
   if (lbImg.ariaLabel !== said) say((lbImg.ariaLabel = said));
@@ -1106,12 +1355,13 @@ function paintLb() {
   lbAlt.firstChild.textContent = `${tr(raw ? 'Voir l’export' : 'Voir le RAW')} `;
   lbAlt.setAttribute('aria-pressed', !!S.alt);
   $('#lbFav').setAttribute('aria-pressed', p.fav);
+  $('#lbBurst').disabled = !p.burst;
   $('#lbKeep').setAttribute('aria-pressed', p.flag === 1);
   $('#lbRej').setAttribute('aria-pressed', p.flag === 2);
   paintStars($('#lbStars'), p.stars);
   $('#lbStars').title = p.files.raw ? '' : tr('Cette photo n’a pas de RAW : ses étoiles restent dans Passevue.');
   for (const b of lb.querySelectorAll('[data-step]')) b.disabled = !S.shots[S.lb + +b.dataset.step];
-  const arrow = `<svg class="ic" role="img" aria-label="${tr('flèche droite')}"><use href="#i-next"/></svg>`;
+  const arrow = `<svg class="ic" role="img" aria-label="${tr('flèche droite')}"><use href="#i-forward"/></svg>`;
   const help = $('#lbHelp'), next = S.lb < S.shots.length - 1 ? ` ${tr`Et maintenant, ${arrow} pour la suivante.`}` : '';
   help.hidden = !S.help;
   help.innerHTML = !S.help ? ''
@@ -1132,11 +1382,13 @@ function step(d) {
   showLb();
 }
 
-// Avancer après la dernière photo : où en est le tri de l'onglet. Une seule fois si la touche est tenue.
+// Avancer après la dernière photo : où en est le tri de l'onglet, et de quoi reprendre ce qui reste. Une seule fois si la touche est tenue.
 function theEnd() {
-  const all = onlySel() ? S.shots : S.shoot?.[S.tab] ?? S.favs, n = k => all.filter(FILTERS[k][1]).length, kept = n('kept');
-  const text = tr`Dernière photo : ${nb(kept)} gardée${kept > 1 ? 's' : ''}, ${nb(n('todo'))} à trier.`;
-  if ($('#toast').hidden || $('#toast').textContent !== text) toast(text);
+  const all = onlySel() ? S.shots : S.shoot?.[S.tab] ?? S.favs, n = k => all.filter(FILTERS[k][1]).length, kept = n('kept'), left = n('todo');
+  const text = tr`Dernière photo : ${nb(kept)} gardée${kept > 1 ? 's' : ''}, ${nb(left)} à trier.`;
+  if (!$('#toast').hidden && $('#saidToast').textContent.trimEnd() === text) return;
+  const more = left && left < all.length && S.shoot && !onlySel() && S.filter !== 'todo';
+  toast(text, more ? 10000 : undefined, more ? ['Voir ce qui reste', () => (setFilters({ ...NO_FILTER, filter: 'todo' }), S.list.length && openLb(0))] : undefined);
 }
 
 // ---------- diaporama
@@ -1197,7 +1449,13 @@ function slideStep(d) {
 
 lb.addEventListener('pointermove', () => show.on && wake());
 // la souris ne donne pas le focus aux boutons : après un clic sur « Garder », Espace zoome encore, et Entrée ouvre la sélection
-for (const bar of [lb, $('#selbar')]) bar.addEventListener('mousedown', e => e.target.closest('button') && e.preventDefault());
+// (mais un champ le perd : après un numéro cherché puis « Gardées », P trie au lieu de s'écrire)
+const keepFocus = e => {
+  e.preventDefault();
+  if (document.activeElement.matches('input')) document.activeElement.blur();
+};
+for (const bar of [lb, dock, panel, $('#strip')]) bar.addEventListener('mousedown', e => e.target.closest('button, a') && keepFocus(e));
+view.addEventListener('mousedown', e => e.target.closest('.head button, .head a') && keepFocus(e));
 // un clic rend la main (sans rien déclencher d'autre)
 lb.addEventListener('click', e => {
   if (!show.on) return;
@@ -1220,18 +1478,24 @@ function jumpGroup(d) {
     if (i === 0) return;
     i = start(i - 1);
   }
-  if (i >= S.shots.length) return;
+  if (i >= S.shots.length) return theEnd();
   Object.assign(Z, { z: 1, x: 0, y: 0 });
   S.lb = i;
   showLb();
 }
 
 // G : garder la vue affichée, rejeter les autres vues affichées et encore non triées de sa rafale, passer à la suivante.
-// Les vues déjà gardées, rejetées ou en favori ne sont pas touchées. Exception : dans « Gardées », la seconde passe, où G
+// Les vues déjà gardées, rejetées, en favori, notées ou retouchées ne sont pas touchées. Exception : dans « Gardées », la seconde passe, où G
 // départage les vues gardées ; les favoris y restent à l'abri.
-function keepBestOfBurst() {
-  const p = S.shots[S.lb];
-  const others = p.burst ? S.shots.filter(o => group(o) === group(p) && o !== p && (!o.flag || S.filter === 'kept') && !o.fav) : [];
+// `key` : par la touche. La toute première fois, elle dit ce qu'elle fait : ailleurs (Lightroom), G ramène à la grille.
+function keepBestOfBurst(key) {
+  const p = S.shots[S.lb], spared = o => o.fav || S.filter !== 'kept' && (o.flag || o.stars || o.developed);
+  const others = p.burst ? S.shots.filter(o => group(o) === group(p) && o !== p && !spared(o)) : [];
+  if (key && others.length && !localStorage.burst) {
+    localStorage.burst = 1;
+    return toast(tr`G garde cette photo et rejette ${others.length > 1 ? tr`les ${others.length} autres` : tr('l’autre')} de la rafale. Appuyez encore pour le faire.`, 10000);
+  }
+  localStorage.burst = 1;
   act([{ key: p.key, flag: 1 }, ...others.map(o => ({ key: o.key, flag: 2 }))], changed => {
     const n = changed.filter(m => m.key !== p.key).length, s = n > 1 ? 's' : '';
     return tr`${p.name} gardée, ${n} autre${s} photo${s} de la rafale rejetée${s}.`;
@@ -1255,6 +1519,7 @@ const gestures = [];
 /** `marks` : [{ key, fav?, flag?, stars?, id? }] (`id` : pour annuler, l'empreinte de la photo du geste). Rend `done`, ce que Rust a fait de chacune (null : rien d'enregistré), et `back`, de quoi annuler. */
 async function save(marks, undoing) {
   saves++;
+  S.marked = Math.max(0, S.marked + (undoing ? -1 : 1));
   if (S.help && !undoing && marks.some(m => m.stars == null)) {
     S.help = 2;
     localStorage.sorted = 1; // même si tout est annulé ensuite, l'aide ne revient pas
@@ -1299,7 +1564,8 @@ async function save(marks, undoing) {
   const failed = done?.filter(r => r?.trouble) ?? [];
   if (failed.length) notice(tr`Étoiles non enregistrées pour ${count(failed.length, 'photo')}. ${fromRust(failed[0].trouble)}`);
 
-  if (back.length && !undoing) gestures.push({ marks: back, name: page.get(back[0].key)?.name });
+  if (!back.length && !undoing) S.marked = Math.max(0, S.marked - 1); // refusée, ou déjà posée
+  if (back.length && !undoing) gestures.push({ marks: back, name: page.get(back[0].key)?.name, from: S.shoot && shownTitle(S.shoot) });
 
   if (!--saving) {
     // non enregistré, refusé ou trié ailleurs : l'écran dit la même chose que le disque
@@ -1325,13 +1591,13 @@ async function act(marks, said) {
   if (!done?.every(r => r && !r.trouble)) return;
   const tip = await lightroomTip(marks, done);
   // un geste plus récent est déjà en route : c'est lui que le bouton annulerait
-  if (marks.length > 1 && back.length && !saving) toast([said(back), tip].filter(Boolean).join(' '), tip ? 0 : 10000, ['Annuler', undo]);
-  else if (tip) toast(tip, 0, ['Comment faire', () => $('#lrDlg').showModal()]);
+  if (marks.length > 1 && back.length && !saving) toast([said(back), tip].filter(Boolean).join(' '), 10000, ['Annuler', undo]);
+  else if (tip) toast(tip, 15000, ['Comment faire', () => $('#lrDlg').showModal()]);
 }
 
 // Lightroom ne relit pas les étoiles d'une photo qu'il a déjà affichée, et remet les siennes s'il la retouche (essayé avec la 10.1).
 // Classic ne les relit que sur demande (d'après Adobe, pas essayé). Si un seul des deux est ouvert, seule sa marche est montrée.
-// La marche à suivre se montre à la toute première photo notée. Ensuite, si Lightroom est ouvert, un rappel aux premières étoiles
+// La marche à suivre se propose à la toute première photo notée, sans rien ouvrir par-dessus le tri. Ensuite, si Lightroom est ouvert, un rappel aux premières étoiles
 // depuis le dernier retour dans Passevue : à chaque photo, ce serait trop.
 let tipped = false;
 async function lightroomTip(marks, done) {
@@ -1344,8 +1610,7 @@ async function lightroomTip(marks, done) {
   tipped = cloud || classic;
   if (!localStorage.lrHelp && S.shoot?.lightroom !== false) { // sans Lightroom sur ce PC, rien à expliquer
     localStorage.lrHelp = tipped = true;
-    $('#lrDlg').showModal();
-    return '';
+    return tr('Lightroom ne relit pas tout seul un dossier qu’il a déjà affiché.');
   }
   return cloud ? tr('Lightroom est ouvert : actualisez-y le dossier avant de retoucher, sinon il remet les anciennes étoiles.')
     : classic ? tr('Lightroom Classic est ouvert : il ne montre ces étoiles qu’après avoir relu les fichiers.') : '';
@@ -1401,11 +1666,11 @@ async function undo() {
   await queue.catch(() => {}); // un geste encore en route s'annule aussi
   const at = gestures.length - 1;
   if (at < 0) return toast('Rien à annuler.');
-  const [gesture] = gestures.splice(at, 1), { marks, name } = gesture;
+  const [gesture] = gestures.splice(at, 1), { marks, name, from } = gesture;
   const { done, back } = await save(marks, true);
   // rien d'enregistré, ou pas tout : ce qui manque est à refaire, `call` ou `save` a dit pourquoi
   const again = done ? marks.filter((_, i) => done[i]?.trouble) : marks;
-  if (again.length) return gestures.splice(at, 0, { marks: again, name: inPage().find(p => p.key === again[0].key)?.name ?? name });
+  if (again.length) return gestures.splice(at, 0, { ...gesture, marks: again, name: inPage().find(p => p.key === again[0].key)?.name ?? name });
 
   // montrer ce qui a changé : l'accueil recompte, un favori retiré revient, la photo ouverte redevient celle du geste
   const inTab = () => new Set((S.shoot ? S.shoot[S.tab] : S.favs || []).map(p => p.key));
@@ -1418,41 +1683,40 @@ async function undo() {
 
   if (!done.every(Boolean)) return; // des photos ne sont plus à leur place : `save` l'a dit
   const left = marks.length - back.length, s = left > 1 ? 's' : '';
-  toast([back.length && tr`Annulé : ${marks.length > 1 ? count(back.length, 'photo') : name}.`,
+  const what = marks.length > 1 ? count(back.length, 'photo') : name;
+  toast([back.length && (from && S.shoot && !marks.some(m => here.has(m.key)) && from !== shownTitle(S.shoot) ? tr`Annulé dans « ${from} » : ${what}.` : tr`Annulé : ${what}.`),
     left && tr`${count(left, 'photo')} changée${s} depuis, ailleurs : laissée${s} telle${s} quelle${s}.`].filter(Boolean).join(' '));
 }
 
-// Dans la grille, F, P, X, U et les boutons de la barre visent la sélection ; sans sélection, la dernière vignette désignée :
-// par la souris (bougée, ou molette), ou par le clavier et le retour d'une photo ouverte (le focus, encadré). Les flèches partent
-// de cette même vignette.
-let byMouse = true, mouseAt = '';
+// Dans la grille, F, P, X, U et les boutons de la barre visent la sélection ; sans sélection, une seule vignette : l'encadrée (clavier,
+// retour d'une photo ouverte) tant qu'elle se voit, sinon celle sous la souris. Que la souris entre dans une autre, et le cadre s'en va :
+// jamais deux photos désignées. Les flèches partent de cette même vignette.
+let mouseAt = '', over = null;
 addEventListener('mousemove', e => {
   const at = `${e.screenX} ${e.screenY}`; // le navigateur en envoie aussi quand c'est la page qui bouge sous la souris
-  if (at !== mouseAt) byMouse = true;
+  if (at === mouseAt || !lb.hidden) return;
   mouseAt = at;
+  const tile = e.target.closest?.('#view .tile') ?? null, framed = focusedTile();
+  if (tile !== over && tile && framed && framed !== tile && over !== undefined) framed.blur();
+  over = tile;
 });
-view.addEventListener('wheel', () => (byMouse = true), { passive: true });
 view.addEventListener('focusin', e => {
-  byMouse = false;
   const tile = e.target.closest('.tile');
   if (!tile) return;
   for (const t of view.querySelectorAll('.tile[tabindex="0"]')) t.tabIndex = -1;
   tile.tabIndex = 0;
 });
 const focusedTile = () => document.activeElement?.closest('#view .tile');
-// Le bas de la barre d'outils collée en haut, qui a une ou deux lignes.
-const toolsEnd = () => $('.tools', view).offsetHeight + 24;
-/** Encadre une vignette, et la montre entière : ni sous la barre d'outils, ni sous celle de la sélection. */
+/** Encadre une vignette, et la montre entière. */
 function frame(tile) {
-  const low = $('#selbar:not([hidden])') || $('#impbar:not([hidden])') || $('#copyKept:not([hidden])');
-  tile.style.scrollMargin = `${toolsEnd()}px 0 ${low ? low.offsetHeight + 34 : 24}px`;
   tile.scrollIntoView({ block: 'nearest' });
   tile.focus({ preventScroll: true });
+  tile.classList.add('framed'); // après un clic aussi, le cadre se voit : P vise cette photo
+  over = $('.tile:hover', view); // déjà sous la souris au moment du cadre : il faut en entrer dans une autre pour le reprendre
 }
 function aimed() {
-  const under = $('.tile:hover', view), focused = focusedTile(), r = focused?.getBoundingClientRect();
-  const seen = r && r.bottom > toolsEnd() && r.top < innerHeight ? focused : null; // sortie de l'écran, elle n'est plus visée
-  return byMouse ? under || seen : seen || under;
+  const focused = focusedTile(), r = focused?.getBoundingClientRect(), room = pane()?.getBoundingClientRect();
+  return r && r.bottom > room.top && r.top < room.bottom ? focused : $('.tile:hover', view); // sortie de l'écran, elle n'est plus visée
 }
 function gridTargets() {
   if (S.sel.size) return S.list.filter(p => S.sel.has(p.key));
@@ -1464,7 +1728,7 @@ function gridTargets() {
 // de la colonne de départ, pour que ↓ puis ↑ ramène à la même photo.
 let column = {};
 function moveTile(key) {
-  const tiles = [...view.querySelectorAll('.tile')], box = t => t.getBoundingClientRect(), mid = r => r.left + r.width / 2, top = toolsEnd();
+  const tiles = [...view.querySelectorAll('.tile')], box = t => t.getBoundingClientRect(), mid = r => r.left + r.width / 2, top = pane().getBoundingClientRect().top;
   const from = aimed(), at = tiles.indexOf(from);
   let to, x;
   if (!from) to = tiles.find(t => (box(t).top + box(t).bottom) / 2 > top); // rien de visé : la première photo visible
@@ -1484,22 +1748,24 @@ function moveTile(key) {
   if (to) frame(to);
 }
 
-function markGrid(what) {
+/** `toggle` faux (Maj) : la marque reste si elle y est déjà, et le cadre passe à la photo suivante, comme photo ouverte. */
+function markGrid(what, toggle = true) {
   const photos = gridTargets();
   if (!photos.length) return false;
-  if (what === 'f') mark({ fav: !photos.every(p => p.fav) }, photos);
-  else flagAs({ p: 1, x: 2, u: 0 }[what], photos);
+  if (what === 'f') mark({ fav: !toggle || !photos.every(p => p.fav) }, photos);
+  else flagAs({ p: 1, x: 2, u: 0 }[what], photos, toggle);
+  if (!toggle && !S.sel.size) moveTile('arrowright');
   return true;
 }
 
 /** Les étoiles de la touche, sur les photos visées dans la grille. */
-function rateGrid(n) {
+function rateGrid(n, toggle = true) {
   const photos = gridTargets();
-  if (photos.length) rate(n, photos);
+  if (photos.length) rate(n, photos, toggle);
+  if (photos.length && !toggle && !S.sel.size) moveTile('arrowright');
   return photos.length > 0;
 }
 
-// La scène est la place laissée libre entre les capsules ; zoomée, la photo en déborde et passe sous le verre.
 // zoom 1 = photo entière dans la scène ; `pixel` = 1 pixel de la photo pour 1 pixel de l'écran
 const fit = (r, p) => Math.min(r.width / p.w, r.height / p.h);
 function pixelZoom() {
@@ -1516,6 +1782,7 @@ function applyZoom() {
   Z.y = Math.min(my, Math.max(-my, Z.y));
   lbImg.style.transform = `translate(${Z.x}px, ${Z.y}px) scale(${Z.z})`;
   lb.classList.toggle('zoomed', Z.z > 1);
+  for (const b of $('#lbZoom').children) b.setAttribute('aria-pressed', (b.dataset.zoom === 'full') === Z.z > 1);
 }
 
 // La scène change de taille (fenêtre, ligne des réglages) : une photo zoomée garde sa taille et sa place à l'écran.
@@ -1562,7 +1829,7 @@ function loadOriginal() {
 
 // `field` : le champ à préparer (titre cliqué dans le bandeau : son texte est sélectionné, prêt à être remplacé).
 // `s` : le shooting ouvert, ou une carte de l'accueil (clic droit).
-let editing = null;
+let editing = null, editedFrame = null;
 function openEdit(field, s = S.shoot) {
   const dlg = $('#editDlg');
   editing = s;
@@ -1572,6 +1839,9 @@ function openEdit(field, s = S.shoot) {
     .map(c => `<option value="${esc(c)}">`).join('');
   dlg.returnValue = '';
   dlg.showModal();
+  $('#editCover').hidden = !s.cover;
+  editedFrame = s.cover ? frameCover($('#editCover'), s) : null;
+  $('[name=title]', dlg).focus();
   if (field) dlg.querySelector(`[name=${field}]`).select();
 }
 
@@ -1583,7 +1853,10 @@ $('#editDlg').addEventListener('close', async e => {
     const v = dlg.querySelector(`[name=${name}]`).value.trim();
     return v === shown ? null : v;
   };
-  await call('set_shoot', { rel: s.rel, title: changed('title', shownTitle(s)), category: changed('category', cap(s.category)), cover: null, pos: null });
+  // la couverture part avec le cadrage : il reste attaché à cette photo, même si d'autres exports arrivent
+  const pos = editedFrame?.() ?? null, framed = pos ? { cover: s.cover, pos } : { cover: null, pos: null };
+  await call('set_shoot', { rel: s.rel, title: changed('title', shownTitle(s)), category: changed('category', cap(s.category)), ...framed });
+  if (document.body.dataset.view !== 'home') S.home = null; // la liste aussi montre le titre et la couverture : needAlbums la relit
   reshow();
 });
 
@@ -1600,7 +1873,7 @@ async function reshow() {
   if (kind === 'shoot') await showShoot(S.shoot.rel, keep);
   else if (kind === 'favs') await showFavs(keep);
   else if (kind === 'home') {
-    S.homeScroll = scrollY;
+    S.homeScroll = scrolled();
     await showHome();
     return refocus();
   }
@@ -1610,6 +1883,7 @@ async function reshow() {
   const was = S.shots, ids = new Map(was.map(p => [p.key, p.id]));
   S.shots = was === keep.list ? S.list : S.list.filter(p => ids.has(p.key) && (p.key !== p.src || ids.get(p.key) === p.id));
   if (!S.shots.length) return closeLb();
+  S.only = S.shots !== S.list;
   S.lb = place(was, S.lb, S.shots);
   showLb();
 }
@@ -1631,6 +1905,7 @@ async function refreshIfChanged() {
     const changed = kind === 'shoot'
       ? S.shoot && now.get(S.shoot.rel) !== sigOf(S.shoot)
       : seen && (now.size !== seen.size || [...now].some(([rel, sig]) => seen.get(rel) !== sig));
+    if (home.shoots.some(s => seen?.get(s.rel) !== sigOf(s)) || home.shoots.length !== S.home?.shoots.length) setHome(home);
     remember(home.shoots);
     if (!changed) return;
     if (kind === 'shoot' && !now.has(S.shoot.rel)) {
@@ -1660,42 +1935,51 @@ for (const type of ['click', 'dblclick']) {
   addEventListener(type, e => e.detail > 1 && performance.now() - switched < 600 && (e.preventDefault(), e.stopPropagation()), true);
 }
 
-view.addEventListener('click', async e => {
-  const t = e.target;
+// Les clics de la page, des panneaux et de la barre du bas.
+function clicked(e) {
+  const t = e.target.closest('button, a') ?? e.target;
   if (t.dataset.cat !== undefined) {
     S.cat = t.dataset.cat;
-    for (const b of view.querySelectorAll('[data-cat]')) b.setAttribute('aria-pressed', b === t);
-    return drawCovers();
+    S.q = $('#q').value = $('#albumFind').value = '';
+    drawAlbums();
+    drawCovers();
+    return scrollPane(0);
+  }
+  if (t.dataset.fold !== undefined) {
+    const key = t.dataset.fold;
+    folded.delete(key) || folded.add(key);
+    localStorage.folded = JSON.stringify([...folded]);
+    drawAlbums();
+    return rove(albumStops().find(r => r.dataset.fold === key));
+  }
+  if (t.dataset.mode) {
+    const first = eyed();
+    S.mode = localStorage.mode = t.dataset.mode;
+    if (!$('#grid')) return;
+    drawGrid();
+    if (first > 0) toTop(first); // les mêmes photos sous les yeux
+    return;
   }
   const video = t.closest('[data-video]');
   if (video) return call('open_video', { rel: video.dataset.video }).catch(() => {});
-  const fs = t.closest('[data-favshoot]');
-  if (fs) {
-    clearSel();
-    S.favShoot = fs.dataset.favshoot;
-    return drawGrid();
-  }
-  if (t.closest('[data-tab], [data-filter]')) {
-    clearSel();
-    const tabs = [...view.querySelectorAll('[data-tab]')].map(b => b.dataset.tab), from = tabs.indexOf(S.tab);
-    S.tab = t.closest('[data-tab]')?.dataset.tab || S.tab;
+  // la sélection suit : ce qui sort de la liste la quitte (voir drawGrid)
+  if (t.dataset.favshoot !== undefined) return setFilters({ favShoot: t.dataset.favshoot });
+  if (t.dataset.tab) {
+    S.tops[S.tab] = scrolled();
+    S.tab = t.dataset.tab;
     if (S.tab !== 'videos') localStorage.tab = S.tab;
-    const way = Math.sign(tabs.indexOf(S.tab) - from);
-    if (way) return pass($('#grid'), way, drawGrid);
-    S.filter = t.closest('[data-filter]')?.dataset.filter || S.filter;
-    return drawGrid();
+    drawGrid();
+    return scrollPane(S.tops[S.tab] ?? 0);
   }
-  if (t.dataset.exp) {
-    clearSel();
-    S.exp = S.exp === t.dataset.exp ? '' : t.dataset.exp;
-    return drawGrid();
-  }
-  if (t.dataset.stars || t.dataset.dev !== undefined) {
-    clearSel();
-    // recliquer la même étoile enlève le filtre
-    if (t.dataset.stars) S.minStars = S.minStars === +t.dataset.stars ? 0 : +t.dataset.stars;
-    else S.dev = !S.dev;
-    return drawGrid();
+  if (t.dataset.filter) return setFilters(t.dataset.filter === 'all' ? NO_FILTER : { filter: t.dataset.filter });
+  // recliquer un de ces filtres l'enlève
+  if (t.dataset.exp) return setFilters({ exp: S.exp === t.dataset.exp ? '' : t.dataset.exp });
+  if (t.dataset.stars) return setFilters({ minStars: S.minStars === +t.dataset.stars ? 0 : +t.dataset.stars });
+  if (t.dataset.dev !== undefined) return setFilters({ dev: !S.dev });
+  if (t.dataset.do === 'noFilters') return setFilters(NO_FILTER);
+  if (t.dataset.do === 'showFound') {
+    if (S.shoot && !S.shoot[S.tab].includes(S.elsewhere[0])) S.tab = S.shoot.raws.includes(S.elsewhere[0]) ? 'raws' : 'exports';
+    return setFilters(NO_FILTER);
   }
   if (t.dataset.do === 'copyKept') return copyPhotos(S.list.slice());
   if (t.dataset.do === 'more') return moreMenu(e, toolsMenu());
@@ -1709,12 +1993,39 @@ view.addEventListener('click', async e => {
   if (!tile) return;
   const i = +tile.dataset.i;
   if (t.closest('.favBtn')) return mark({ fav: !S.list[i].fav }, [S.list[i]]);
-  if (t.closest('.check') || S.sel.size) toggleSel(i, e.shiftKey);
+  if (t.closest('.check') || S.sel.size || e.ctrlKey || e.shiftKey) toggleSel(i, e.shiftKey);
   else openLb(i);
+}
+for (const el of [view, dock, panel]) el.addEventListener('click', clicked);
+// une sélection en cours : le double-clic ouvre quand même (ses deux clics ont coché, puis décoché)
+view.addEventListener('dblclick', e => {
+  const tile = e.target.closest('#grid .tile');
+  if (tile && lb.hidden && !e.target.closest('button') && !e.ctrlKey && !e.shiftKey) openLb(+tile.dataset.i);
+});
+// un panneau ouvert par-dessus la page se referme au premier clic à côté, qui ne fait que cela
+for (const el of [view, lb]) el.addEventListener('click', e => {
+  if (!covering()) return;
+  e.stopPropagation();
+  e.preventDefault();
+  shutPanels();
+}, true);
+// un lien vers la page déjà affichée : elle revient à son début, photo refermée, collections toutes montrées
+addEventListener('click', e => {
+  const a = e.target.closest?.('a[href^="#/"]');
+  if (!a || a.hash !== (location.hash || '#/') || e.defaultPrevented) return;
+  if (!lb.hidden) closeLb();
+  if (narrow.matches) shutPanels();
+  if (!$('#covers')) return;
+  S.cat = S.q = $('#q').value = $('#albumFind').value = '';
+  drawAlbums();
+  drawCovers();
+  scrollPane(0);
 });
 
-view.addEventListener('input', e => {
-  if (e.target.id !== 'size') return;
+// la rangée de catégories, plus large que la fenêtre : la molette la fait défiler
+view.addEventListener('wheel', e => { if (!e.deltaX && e.target.closest('.cats')) e.target.closest('.cats').scrollLeft += e.deltaY; }, { passive: true });
+$('#size').addEventListener('pointerup', e => e.target.blur()); // les flèches reviennent aux photos
+$('#size').addEventListener('input', e => {
   localStorage[sizeKey()] = S.size = +e.target.value;
   paintSize();
   layout();
@@ -1734,6 +2045,7 @@ view.addEventListener('error', e => {
   tile.ariaLabel = describe(p);
   $('figcaption', tile).textContent = tr`${p.name} · Aperçu illisible (${p.src.split('.').pop().toUpperCase()})`;
 }, true);
+for (const el of [panel, $('#film')]) el.addEventListener('error', e => (e.target.style.visibility = 'hidden'), true);
 new ResizeObserver(layout).observe(view);
 
 // Le champ du haut : sur l'accueil, cherche un shooting ; dans un shooting ou les favoris, des photos par leur numéro.
@@ -1760,7 +2072,8 @@ $('#q').addEventListener('keydown', e => {
       first.click(); // le premier shooting trouvé
     }
   } else if (e.key === 'Enter') {
-    q.blur(); // les numéros restent, les touches reviennent au tri
+    q.blur(); // les numéros restent, les touches reviennent au tri, sur la première trouvée
+    if ($('#grid .tile')) frame($('#grid .tile'));
   } else if (e.key.toLowerCase() === 'a' && e.ctrlKey && q.value.trim() && $('#grid') && S.list.length) {
     // des numéros sont là : Ctrl+A prend les photos trouvées, pas le texte (Ctrl+F le reprend)
     e.preventDefault();
@@ -1770,12 +2083,18 @@ $('#q').addEventListener('keydown', e => {
 });
 $('#q').addEventListener('input', e => {
   if (document.body.dataset.view === 'home') {
-    S.q = e.target.value;
-    if (S.home?.shoots.length && $('#covers')) drawCovers();
+    S.q = $('#albumFind').value = e.target.value;
+    if (S.home?.shoots.length && $('#covers')) {
+      drawCovers();
+      scrollPane(0);
+    }
+    drawAlbums();
   } else if ($('#grid')) {
     S.find = e.target.value;
-    clearSel();
+    if (!lb.hidden) closeLb();
     drawGrid();
+    scrollPane(0);
+    e.target.focus();
   }
 });
 
@@ -1796,8 +2115,8 @@ $('#folder').onclick = async () => {
   }
   rooted(dir);
   S.homeScroll = 0;
-  scrollTo(0, 0);
   S.home = null;
+  drawAlbums();
   // un seul shooting : il s'ouvre aussitôt ; au milieu d'un import, la page reste
   const page = location.hash === '#/importer' ? '#/importer' : only === null ? '#/' : `#/s/${encodeURIComponent(only)}`;
   (location.hash || '#/') === page ? route() : (location.hash = page);
@@ -1842,6 +2161,8 @@ $('#langs').onclick = inSettings(async e => {
   if (!l || l === lang) return;
   setLang(l);
   $('#toast').hidden = true; // écrit dans l'autre langue
+  unread = null;
+  drawAlbums();
   await paintSettings();
   await (document.body.dataset.view === 'import' ? imp.reading || showImport() : reshow());
 });
@@ -1873,19 +2194,23 @@ $('#setBack').onclick = inSettings(async () => {
     if (dlg.returnValue !== 'ok') return;
     await invoke('restore_copy', { file });
     gestures.length = 0; // ils annuleraient des marques qui ne sont plus celles-là
-    // premier lancement sur ce PC : la copie dit que l'on a déjà trié (voir showHome)
-    if (!now) for (const k of ['lrFilter', 'expFilter']) localStorage.removeItem(k);
     $('#setDlg').close();
     await reshow();
     toast(tr`Tri repris : ${marked(n)}.`);
   });
 });
 
-$('#selAll').onclick = selectAll;
-$('#selNone').onclick = clearSel;
+$('#selNone').onclick = () => {
+  clearSel();
+  refocus($('#grid .tile[tabindex="0"]')); // le bouton vient de s'en aller
+};
 $('#selCopy').onclick = () => copyPhotos(S.list.filter(p => S.sel.has(p.key)));
 $('#selMore').onclick = e => moreMenu(e, selMenu());
-$('#toast').addEventListener('click', e => (e.currentTarget.hidden = true));
+$('#toast').addEventListener('click', () => {
+  hideToast();
+  if (!lb.hidden) return lb.contains(document.activeElement) || lb.focus();
+  refocus($('#grid .tile[tabindex="0"]'));
+});
 $('#selFav').onclick = () => markGrid('f');
 $('#selKeep').onclick = () => markGrid('p');
 $('#selRej').onclick = () => markGrid('x');
@@ -1894,11 +2219,22 @@ for (const [box, photos] of [['#selStars', gridTargets], ['#lbStars', () => [S.s
   $(box).onclick = e => e.target.dataset.rate && rate(+e.target.dataset.rate, photos());
 }
 
-// état lisible sans deviner : cœur plein quand c'est un favori, « Garder » en jaune plein, « Rejeter » en clair
-$('#lbFav').insertAdjacentHTML('afterbegin', `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${HEART_PATH}</svg>`);
-$('#lbFav').onclick = () => mark({ fav: !S.shots[S.lb].fav });
-$('#lbKeep').onclick = () => flagAs(1);
-$('#lbRej').onclick = () => flagAs(2);
+// Maj : marquer, puis photo suivante, comme au clavier. Le second clic d'un double-clic déferait le premier : il ne compte pas.
+const lbMark = (id, run) => ($(id).onclick = e => {
+  if (e.detail > 1) return;
+  run(e.shiftKey);
+  if (e.shiftKey) step(1);
+});
+lbMark('#lbFav', next => mark({ fav: next || !S.shots[S.lb].fav }));
+lbMark('#lbKeep', next => flagAs(1, undefined, !next));
+lbMark('#lbRej', next => flagAs(2, undefined, !next));
+$('#lbBurst').onclick = () => keepBestOfBurst();
+$('#lbGrid').onclick = closeLb;
+$('#lbInfoBtn').onclick = toggleInfo;
+$('#lbZoom').onclick = e => {
+  const z = e.target.dataset.zoom;
+  if (z && (z === 'full') !== Z.z > 1) toggleZoom(centre());
+};
 for (const b of lb.querySelectorAll('[data-step]')) b.onclick = () => step(+b.dataset.step);
 $('#lbClose').onclick = closeLb;
 $('#lbAlt').onclick = toggleAlt;
@@ -1909,8 +2245,9 @@ async function useAsCover(p) {
     // sans cela, le bandeau garderait l'ancienne photo, et la recadrer la remettrait en couverture
     const same = S.shoot.cover === p.src;
     Object.assign(S.shoot, { cover: p.src, cover_ratio: p.w / p.h, cover_pos: same ? S.shoot.cover_pos : null });
-    drawHero(S.shoot);
   }
+  S.home = null; // sa ligne et sa carte montrent l'ancienne
+  needAlbums();
   toast(tr`Couverture de « ${shootOf(p)} » mise à jour`);
 }
 
@@ -2025,7 +2362,9 @@ function tileMenu(at, tile) {
   const photos = S.sel.has(p.key) ? S.list.filter(q => S.sel.has(q.key)) : [p];
   const one = photos.length === 1, all = f => photos.every(f);
   const items = [
-    ...(one ? [] : [{ note: tr`${count(photos.length, 'photo')} sélectionnées` }, openSelItem()]),
+    ...(one ? [{ text: 'Ouvrir', hint: 'Entrée', run: () => openLb(i) },
+      ...(S.shoot ? [] : [{ text: 'Ouvrir sa collection', run: () => (location.hash = `#/s/${encodeURIComponent(p.shoot_rel)}`) }]), '-']
+      : [{ note: tr`${count(photos.length, 'photo')} sélectionnées` }, openSelItem()]),
     { text: all(q => q.fav) ? 'Retirer des favoris' : 'Favori', key: 'f', run: () => mark({ fav: !all(q => q.fav) }, photos) },
     { text: all(q => q.flag === 1) ? 'Ne plus garder' : 'Garder', key: 'p', run: () => flagAs(1, photos) },
     { text: all(q => q.flag === 2) ? 'Ne plus rejeter' : 'Rejeter', key: 'x', run: () => flagAs(2, photos) },
@@ -2051,6 +2390,7 @@ function showHelp() {
   $('#helpDlg').focus(); // pas « Fermer », tout en bas
   $('#helpDlg').scrollTop = 0; // une petite fenêtre, ou une page agrandie, montrerait la fin
 }
+$('#helpBtn').onclick = showHelp;
 const HELP = { text: 'Aide et touches', key: '?', run: showHelp };
 
 function selectAll() {
@@ -2058,26 +2398,16 @@ function selectAll() {
   drawSel();
 }
 
-// La barre d'une collection ou des favoris. Un groupe de filtres se cache éteint : rien ne filtre sans se voir.
+// « Plus », dans la barre du bas d'une collection ou des favoris.
 function toolsMenu() {
   const s = S.shoot, none = !S.list.length;
-  const fold = (key, name) => ({
-    text: tr`${tr(localStorage[key] === '' ? 'Montrer' : 'Cacher')} les filtres ${tr(name)}`,
-    run: () => {
-      localStorage[key] = localStorage[key] === '' ? '1' : '';
-      clearSel();
-      drawGrid();
-    },
-  });
   const photos = S.tab !== 'videos' || !s;
-  const filters = s && photos && [lightroomed() && fold('lrFilter', 'd’étoiles'), mixed() && fold('expFilter', 'd’export')].filter(Boolean);
   return [
     ...(photos ? [
       { text: 'Planche-contact…', hint: 'Ctrl+P', run: contactSheet, disabled: none },
       { text: 'Chercher des numéros de photo', hint: 'Ctrl+F', run: () => $('#q').select() },
       { text: 'Tout sélectionner', hint: 'Ctrl+A', run: selectAll, disabled: none },
       '-'] : []),
-    ...(filters?.length ? [...filters, '-'] : []),
     ...(s ? [
       { text: 'Modifier le titre, la catégorie…', run: () => openEdit() },
       { text: 'Montrer le dossier dans l’explorateur', run: () => call('reveal', { rel: s.rel }).catch(() => {}) },
@@ -2103,12 +2433,12 @@ function lbMenu() {
   return [
     ...(p.burst ? [
       { note: tr`Rafale, photo ${p.burst.i} sur ${p.burst.n}` },
-      { text: 'Garder celle-ci, rejeter les autres', key: 'g', run: keepBestOfBurst },
+      { text: 'Garder celle-ci, rejeter les autres', key: 'g', run: () => keepBestOfBurst() },
       { text: 'Rafale suivante', hint: '↓', run: () => jumpGroup(1) },
       '-'] : []),
     { text: 'Enlever la marque', key: 'u', run: () => mark({ flag: 0 }), disabled: !p.flag },
     { text: Z.z > 1 ? 'Photo entière' : 'Agrandir', hint: 'Espace', run: spaceZoom },
-    { text: tr`${tr(S.info ? 'Cacher' : 'Montrer')} les réglages de prise de vue`, key: 'i', run: toggleInfo },
+    { text: S.info ? 'Cacher les informations' : 'Montrer les informations', key: 'i', run: toggleInfo },
     { text: 'Diaporama', key: 'd', run: startShow },
     '-',
     { text: 'Copier la photo', hint: 'Ctrl+C', run: () => clipPhotos([p]) },
@@ -2124,13 +2454,14 @@ function cardMenu(at, card) {
   const s = S.home?.shoots.find(x => x.rel === card.dataset.rel);
   if (!s) return;
   openMenu(at, [
+    { text: 'Ouvrir', hint: 'Entrée', run: () => card.click() },
     { text: 'Modifier…', run: () => openEdit(null, s) },
     { text: 'Montrer le dossier dans l’explorateur', run: () => call('reveal', { rel: s.rel }) },
   ], card);
 }
 
-view.addEventListener('contextmenu', e => {
-  const tile = e.target.closest('#grid .tile'), card = e.target.closest('.cover');
+for (const el of [view, panel]) el.addEventListener('contextmenu', e => {
+  const tile = e.target.closest('#grid .tile'), card = e.target.closest('.cover, .row[data-rel]');
   if (!tile && !card) return;
   // touche Menu ou Maj+F10 : pas de pointeur, le menu se pose sur l'élément
   const r = (tile || card).getBoundingClientRect();
@@ -2139,13 +2470,12 @@ view.addEventListener('contextmenu', e => {
 });
 
 lb.addEventListener('contextmenu', e => {
-  if (show.on) return;
+  if (show.on || e.target.closest('#lbInfo')) return;
   // touche Menu : pas de pointeur, le menu sort du bouton
   openMenu(e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : $('#lbMore'), lbMenu(), lb);
 });
 
-// aussi au-dessus des capsules : zoomée, la photo passe dessous
-lb.addEventListener('wheel', e => {
+stage.addEventListener('wheel', e => {
   e.preventDefault();
   zoomAt(Z.z * Math.exp(-e.deltaY / 400), e);
 }, { passive: false });
@@ -2164,10 +2494,11 @@ stage.addEventListener('click', e => {
 stage.addEventListener('pointermove', e => (pointer = { clientX: e.clientX, clientY: e.clientY }));
 stage.addEventListener('pointerleave', () => (pointer = null));
 // Espace : comme le clic, sous le pointeur, ou au centre s'il n'est pas sur la photo
-function spaceZoom() {
+const centre = () => {
   const r = stage.getBoundingClientRect();
-  toggleZoom(pointer ?? { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
-}
+  return { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+};
+const spaceZoom = () => toggleZoom(pointer ?? centre());
 stage.addEventListener('pointerdown', e => {
   if (Z.z <= 1 || e.target !== lbImg) return;
   Z.drag = { x: e.clientX - Z.x, y: e.clientY - Z.y };
@@ -2185,7 +2516,21 @@ stage.addEventListener('pointercancel', () => (Z.drag = null));
 // Ce que les autres logiciels mettent sur 6 à 9 (couleurs) et sur T.
 const KEYS = 'Dans Passevue : P garde, X rejette, F met en favori, U enlève la marque, 0 à 5 donne les étoiles.';
 // « Digit1 », la position : sur un clavier français, les chiffres du haut demandent Maj.
-const digit = e => /^\d$/.exec(e.key)?.[0] ?? /^Digit(\d)$/.exec(e.code)?.[1];
+// Maj et le pavé numérique : Windows en fait Fin, Bas… et cache Maj ; seul le verrouillage numérique dit que c'était un chiffre.
+const padShift = e => (/^Numpad\d$/.test(e.code) && !/^\d$/.test(e.key) && e.getModifierState('NumLock') ? e.code.at(-1) : undefined); // pas `null` : null <= 5
+const digit = e => /^\d$/.exec(e.key)?.[0] ?? /^Digit(\d)$/.exec(e.code)?.[1] ?? padShift(e);
+/** F6 : d'une partie de la fenêtre à la suivante, comme dans l'explorateur. */
+function nextRegion(back) {
+  const all = [$('.bar'), $('#strip'), panel, ...(lb.hidden ? [view, dock] : [lb])].filter(el => !el.hidden);
+  const at = all.findIndex(el => el.contains(document.activeElement)), way = back ? -1 : 1;
+  for (let n = 1; n <= all.length; n++) {
+    const el = all[((at < 0 ? (back ? 0 : -1) : at) + way * n + all.length * 2) % all.length];
+    if (el === lb) return lb.focus();
+    const stops = [...el.querySelectorAll('a, button, input, [tabindex="0"]')].filter(s => s.tabIndex >= 0 && !s.disabled && !s.closest('[inert]') && s.checkVisibility());
+    const to = stops.find(s => s.classList.contains('tile')) ?? stops[0];
+    if (to) return to.focus();
+  }
+}
 addEventListener('keydown', e => {
   const key = e.key.toLowerCase();
   // Imprimer, recharger ou chercher dans la page n'ont pas de sens ici, même depuis un champ ou une boîte.
@@ -2213,24 +2558,31 @@ addEventListener('keydown', e => {
     stopShow();
     // Échap et D ne font que finir le diaporama ; une autre touche fait aussi son geste, barre revenue
     if (key !== 'escape' && key !== 'd') dispatchEvent(new KeyboardEvent('keydown', e));
+  } else if (key === 'f6') {
+    e.preventDefault();
+    nextRegion(e.shiftKey);
+  } else if (key === 'arrowleft' && e.altKey && !lb.hidden) {
+    e.preventDefault();
+    closeLb();
   } else if ((!lb.hidden || $('#grid')) && !e.ctrlKey && !e.altKey && (key === 't' || digit(e))) {
     if (!(digit(e) <= 5)) return toast(KEYS);
     e.preventDefault();
-    if (lb.hidden) return rateGrid(+digit(e));
-    rate(+digit(e), [S.shots[S.lb]], !e.shiftKey);
-    if (e.shiftKey) step(1);
+    const next = e.shiftKey || !!padShift(e);
+    if (lb.hidden) return rateGrid(+digit(e), !next);
+    rate(+digit(e), [S.shots[S.lb]], !next);
+    if (next) step(1);
   } else if (!lb.hidden) {
     const actions = {
       arrowright: () => step(1),
       arrowleft: () => step(-1),
       arrowdown: () => jumpGroup(1),
       arrowup: () => jumpGroup(-1),
-      g: keepBestOfBurst,
+      g: () => keepBestOfBurst(true),
       r: toggleAlt,
       i: toggleInfo,
       d: startShow,
-      escape: closeLb,
-      f: () => mark({ fav: !S.shots[S.lb].fav }),
+      escape: covering() ? shutPanels : closeLb,
+      f: () => mark({ fav: e.shiftKey || !S.shots[S.lb].fav }),
       p: () => flagAs(1, undefined, !e.shiftKey),
       x: () => flagAs(2, undefined, !e.shiftKey),
       u: () => mark({ flag: 0 }),
@@ -2240,9 +2592,13 @@ addEventListener('keydown', e => {
     if (!actions[key] || e.ctrlKey || e.altKey) return;
     if (key === ' ' && e.target.matches?.('button')) return; // bouton atteint avec Tab : Espace appuie dessus
     e.preventDefault();
+    if (!' z'.includes(key)) pointer = null; // le tri est au clavier : la souris, laissée là, ne dit plus où zoomer
     actions[key]();
     // Maj+F, P, X ou U : marquer puis passer à la suivante (comme Maj+P dans Lightroom)
     if (e.shiftKey && 'fpxu'.includes(key)) step(1);
+  } else if (key === ' ' && e.ctrlKey && e.target.classList?.contains('tile') && $('#grid')) {
+    e.preventDefault();
+    toggleSel(+e.target.dataset.i);
   } else if (key === 'enter' && S.sel.size > 1 && $('#grid') && !e.target.closest?.('a, button:not(.tile *), input')) {
     e.preventDefault(); // la case qu'on vient de cocher a le focus : Entrée la décocherait
     openSel();
@@ -2253,11 +2609,22 @@ addEventListener('keydown', e => {
     // aucune photo encadrée : reprendre à la première non triée
     const i = S.list.findIndex(p => !p.flag);
     i < 0 ? toast(FILTERS.todo[2]) : openLb(i);
-  } else if (/^arrow/.test(key) && $('.tile', view) && !e.ctrlKey && !e.altKey && !e.target.matches?.('.hero, input')) {
+  } else if (/^arrow/.test(key) && $('.tile', view) && !e.ctrlKey && !e.altKey && !e.target.matches?.('input')) {
     e.preventDefault();
+    const from = focusedTile();
+    if (e.shiftKey && $('#grid') && from && !S.sel.size) toggleSel(+from.dataset.i); // la plage part de la photo encadrée
     moveTile(key);
+    if (e.shiftKey && $('#grid') && focusedTile()) toggleSel(+focusedTile().dataset.i, true);
   } else if (/^[fpxu]$/.test(key) && !e.ctrlKey && !e.altKey && $('#grid')) {
-    if (markGrid(key)) e.preventDefault();
+    if (markGrid(key, !e.shiftKey)) e.preventDefault();
+  } else if (/^(page(up|down)|home|end)$/.test(key) && !e.altKey && pane() && !pane().contains(e.target) && !e.target.matches?.('input')
+    || key === ' ' && pane() && e.target === document.body) {
+    // la page n'a pas le focus : ces touches la font défiler quand même
+    e.preventDefault();
+    const h = pane().clientHeight * 0.9;
+    pane().scrollBy({ top: { pageup: -h, pagedown: h, ' ': e.shiftKey ? -h : h, home: -1e9, end: 1e9 }[key] });
+  } else if (key === 'escape' && covering()) {
+    shutPanels();
   } else if (key === 'escape' && S.sel.size) {
     clearSel();
   } else if (key === 'c' && e.ctrlKey && $('#grid')) {
@@ -2311,7 +2678,8 @@ async function pollProgress() {
   setTimeout(pollProgress, done < total ? 700 : 3000);
 }
 
-setTheme(localStorage.theme || '');
+setTheme(document.documentElement.dataset.theme);
+localStorage.look = 1;
 // la fenêtre, cachée jusqu'ici, apparaît sur la couleur de la page (thème choisi compris) : pas d'éclair blanc
 invoke('show_window', { rgb: getComputedStyle(document.body).backgroundColor.match(/\d+/g).map(Number) }).catch(() => {});
 route().then(pollProgress);

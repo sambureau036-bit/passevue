@@ -116,15 +116,17 @@ const TRI = { 'plage/A0001.ARW': '1', 'plage/A0002.ARW': '2', 'plage/A0003.ARW':
 
 async function scenario() {
   app = await demarre({ data, root: photos, exe });
-  await fait('accueil : deux dossiers ; réglages : dossier, thème, numéro de version ; filtres repliés tant que rien n’est trié', async () => {
+  await fait('accueil : deux dossiers ; réglages : dossier, thème, numéro de version', async () => {
     assert.equal(await app.ev(`document.querySelectorAll('.cover').length`), 2);
     await image('1-accueil');
     await app.clic('#setBtn');
     assert.equal(await app.ev(`document.querySelector('#setRoot').textContent`), photos);
     assert.match(await app.ev(`document.querySelector('#setVersion').textContent`), /\d+\.\d+\.\d+/);
+    assert.equal(await app.ev(`getComputedStyle(document.body).colorScheme`), 'dark', 'sombre d’origine');
+    await app.clic('[data-look=light]');
+    assert.equal(await app.ev(`getComputedStyle(document.body).colorScheme`), 'light');
+    await image('1-reglages-clair');
     await app.clic('[data-look=dark]');
-    assert.equal(await app.ev(`getComputedStyle(document.body).colorScheme`), 'dark');
-    await app.clic('[data-look=""]');
     await image('1-reglages');
     // l'autre langue, puis retour : la page suit sans relancer, et revient exactement comme avant
     const page = () => app.ev(`[...document.querySelectorAll('main, #view *, .bar *, dialog *')].map(e => [e.title, e.ariaLabel, e.placeholder, e.id === 'setCache' || e.textContent])`), avant = await page(), autre = LANGUE === 'fr' ? 'en' : 'fr';
@@ -138,7 +140,9 @@ async function scenario() {
     assert.deepEqual(await page(), avant);
     await app.touche('Escape');
     assert.equal(await app.ev(`document.activeElement.id`), 'setBtn');
-    assert.deepEqual(await app.ev('[localStorage.lrFilter, localStorage.expFilter]'), [null, '']);
+    await app.clic('#helpBtn');
+    assert.equal(await app.ev(`document.querySelector('#helpDlg').open`), true);
+    await app.touche('Escape');
   });
   await fait('première photo : l’aide ne cache rien, s’en va et ne revient pas ; « Garder » ne bouge jamais', async () => {
     const aide = () => app.ev(`document.querySelector('#lbHelp').innerText`), place = () => app.ev(`document.querySelector('#lbKeep').getBoundingClientRect().left`);
@@ -179,6 +183,8 @@ async function scenario() {
     await app.touche('p', { shift: true });
     await app.touche('x', { shift: true });
     await app.touche('f', { shift: true });
+    await app.touche('g');
+    assert.deepEqual([await app.ev('S.list.slice(3, 6).map(p => p.flag)'), await app.ev(`document.querySelector('#toast').hidden`)], [[0, 0, 0], false], 'la toute première fois, G dit d’abord ce qu’il va faire');
     await app.touche('g');
     await enregistre();
     assert.equal(await app.ev('S.list[S.lb].name'), 'A0007', 'G passe à la suite de la rafale');
@@ -343,7 +349,7 @@ async function scenario() {
     const compteur = () => app.ev(`document.querySelector('#lbName .state span').textContent`), photo = () => app.ev('S.shots[S.lb].name');
     await app.ev('mark({ flag: 0 }, S.list.slice(3, 6))'); // la rafale, à trier de nouveau
     await enregistre();
-    await app.ev('scrollTo(0, 0)');
+    await app.ev('scrollPane(0)');
     for (const i of [3, 5, 7]) await app.clic(`.tile[data-i="${i}"] .check`);
     await image('8-selection');
     await app.touche('Enter');
@@ -437,6 +443,9 @@ async function scenario() {
     await app.touche('4');
     await enregistre();
     // toute première photo notée : comment les voir dans Lightroom, une seule fois
+    await app.jusqu(`!document.querySelector('#toast').hidden`);
+    assert.equal(await app.ev(`document.querySelector('#lrDlg').open`), false, 'rien ne s’ouvre par-dessus le tri');
+    await app.clic('#toast button');
     await app.jusqu(`document.querySelector('#lrDlg').open`);
     await image('etoiles-lightroom');
     await app.send('Emulation.setDeviceMetricsOverride', { width: 704, height: 441, deviceScaleFactor: 2, mobile: false });
@@ -477,9 +486,9 @@ async function scenario() {
     fs.writeFileSync(xmp(2), lightroom(1));
     await annule();
     assert.deepEqual([1, 2, 3].map(etoiles), [5, 1, 0]);
-    // le filtre apparaît avec elles ; l'export montre celles de son RAW, et en donner à l'un en donne à l'autre
+    // le filtre s'allume avec elles ; l'export montre celles de son RAW, et en donner à l'un en donne à l'autre
     await app.ev('clearSel()');
-    assert.equal(await app.ev(`document.querySelector('#lrFilter').hidden`), false);
+    assert.equal(await app.ev(`document.querySelector('#lrFilter').inert`), false);
     await onglet('exports');
     await app.ev(`rate(4, [S.list.find(p => p.name === 'A0002')])`);
     await enregistre();
@@ -566,13 +575,13 @@ async function scenario() {
     // Lightroom lui-même n'est pas lancé : la commande est remplacée par sa réponse
     await app.ev(`{ window.vraiCall = call; window.ouvertes = []; window.ailleurs = 0; window.tourne = false; restarred.clear();
       call = (n, a) => n === 'open_lightroom' ? (ouvertes.push(a.rel), Promise.resolve({ classic: false, running: tourne, folder: 'plage', elsewhere: ailleurs })) : vraiCall(n, a);
-      S.shoot.lightroom = false; drawHero(S.shoot); scrollTo(0, 0); }`);
+      S.shoot.lightroom = false; drawHead(S.shoot); scrollPane(0); }`);
     const message = () => app.ev(`document.querySelector('#toast').firstChild.data`);
     try {
       assert.equal(await app.ev(`!!document.querySelector('.inLr') || toolsMenu().some(m => m.text === 'Ouvrir dans Lightroom')`), false);
-      await app.ev('S.shoot.lightroom = true; drawHero(S.shoot)');
+      await app.ev('S.shoot.lightroom = true; drawHead(S.shoot)');
       await image('ouvrir-lightroom');
-      await app.clic('.hero .inLr');
+      await app.clic('.head .inLr');
       await app.jusqu('ouvertes.length === 1');
       assert.equal(await message(), `${tr`« ${'plage'} » s’ouvre dans Lightroom…`} ${tr('S’il s’ouvre sans vos photos, cliquez de nouveau.')}`);
       await app.ev('ailleurs = 1; tourne = true');
@@ -585,13 +594,13 @@ async function scenario() {
       const rappel = tr('Actualisez-y le dossier avant de retoucher : il peut encore montrer les anciennes étoiles, et les remettre.');
       await app.ev(`tipped = true; ailleurs = 0; rate(2, [S.shoot.raws[0]])`);
       await enregistre();
-      await app.clic('.hero .inLr');
+      await app.clic('.head .inLr');
       await app.jusqu('ouvertes.length === 3');
       assert.ok((await message()).endsWith(rappel));
       await app.clic('#toast button');
       assert.equal(await app.ev(`document.querySelector('#lrDlg').open && document.querySelector('#lrClassic').hidden`), true);
       await app.clic('#lrDlg .btn');
-      await app.clic('.hero .inLr');
+      await app.clic('.head .inLr');
       await app.jusqu('ouvertes.length === 4');
       assert.ok(!(await message()).endsWith(rappel));
       await annule();
@@ -604,18 +613,18 @@ async function scenario() {
     // LightCraft lui-même n'est pas lancé : la commande est remplacée par sa réponse
     await app.ev(`{ window.vraiCall = call; window.ouvertes = []; window.reponse = { running: false, rated: 0, kept: 0, elsewhere: 0, failed: false };
       call = (n, a) => n === 'open_lightcraft' ? (ouvertes.push(a.rel), Promise.resolve(reponse)) : vraiCall(n, a);
-      S.shoot.lightcraft = false; drawHero(S.shoot); scrollTo(0, 0); }`);
+      S.shoot.lightcraft = false; drawHead(S.shoot); scrollPane(0); }`);
     const message = () => app.ev(`document.querySelector('#toast').firstChild.data`);
     const ouvre = tr('La collection s’ouvre dans LightCraft…');
     const clique = async (reponse, attendu) => {
       await app.ev(`Object.assign(reponse, { running: false, rated: 0, kept: 0, elsewhere: 0, failed: false }, ${JSON.stringify(reponse)}); ouvertes.length = 0`);
-      await app.clic('.hero .inLc');
+      await app.clic('.head .inLc');
       await app.jusqu('ouvertes.length === 1');
       assert.equal(await message(), attendu);
     };
     try {
       assert.equal(await app.ev(`!!document.querySelector('.inLc') || toolsMenu().some(m => m.text === 'Ouvrir dans LightCraft')`), false);
-      await app.ev('S.shoot.lightcraft = S.shoot.lightroom = true; drawHero(S.shoot)');
+      await app.ev('S.shoot.lightcraft = S.shoot.lightroom = true; drawHead(S.shoot)');
       await image('ouvrir-lightcraft');
       await clique({}, ouvre);
       await clique({ rated: 1 }, `${ouvre} ${tr`Étoiles mises à jour : ${'1 photo'}.`}`);
@@ -752,53 +761,65 @@ async function scenario() {
     await app.ev(`window.imprimees = 0; window.print = () => { imprimees = document.querySelectorAll('#sheet figure').length; }; document.querySelector('#q').focus()`);
     await app.touche('p', { ctrl: true });
     await app.jusqu('imprimees === 2', 5000);
-    await app.ev(`dispatchEvent(new Event('afterprint')); document.querySelector('#q').blur()`);
+    await app.ev(`dispatchEvent(new Event('afterprint'))`);
+    // un clic sur un filtre rend les touches au tri : P ne s'écrit pas dans le champ
+    await app.clic('[data-filter=kept]');
+    assert.equal(await app.ev(`document.activeElement.id === 'q'`), false);
+    await app.clic('[data-filter=all]');
     await cherche('');
+    await app.ev(`document.querySelector('#q').blur()`);
     assert.deepEqual(await app.ev(`['Cœur d’été', 'ŒUVRE', 'Noël'].map(fold)`), ["coeur d'ete", 'oeuvre', 'noel']);
   });
-  await fait('« Plus » : filtres montrés, retenus, cachés éteints ; un second clic referme ; touches et clic droit', async () => {
-    const visible = sel => app.ev(`document.querySelector('${sel}').checkVisibility()`), ouvert = () => app.ev(`ctx.matches(':popover-open')`);
+  await fait('barre du bas : « Plus » s’ouvre et se referme ; rien n’y bouge d’un onglet ou d’un filtre à l’autre ; panneaux ; place gardée', async () => {
+    const ouvert = () => app.ev(`ctx.matches(':popover-open')`), taille = (width, height = 900) => app.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     const choix = async texte => { await app.ev(`[...ctx.querySelectorAll('button')].find(b => b.textContent.startsWith(${JSON.stringify(texte)})).click()`); assert.equal(await ouvert(), false); };
     const plus = '.tools .plus';
-    assert.equal(await visible('#expFilter'), false);
     await app.clic(plus);
     await image('7-plus');
     await app.clic(plus);
     assert.equal(await ouvert(), false);
-    await app.clic(plus);
-    await choix(tr`${tr('Montrer')} les filtres ${tr('d’export')}`);
-    assert.equal(await visible('#expFilter'), true);
-    // d'un onglet à l'autre, et avec « Gardées », rien ne bouge dans la barre, sur une ligne comme sur deux
-    const barre = () => app.ev(`[...document.querySelectorAll('.tools, .tools > *, .tools button')].map(e => { const r = e.getBoundingClientRect(); return [e.id || e.className || e.textContent.replace(/\\d+/g, ''), r.x, r.width, r.height].join(' '); })`);
-    for (const width of [2200, 1500, 1100]) {
-      await app.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    // d'un onglet à l'autre, avec « Gardées », avec une sélection, ni la barre ni l'en-tête ne bougent
+    const barre = () => app.ev(`[...document.querySelectorAll('.head h1, .head .tabs button, .head .line, .tools, .tools > *, .tools .tool:not(#selNone), .tools .btn, #size')].map(e => { const r = e.getBoundingClientRect(); return [e.id || e.dataset.tab || e.ariaLabel || e.className, r.x, r.y, r.width, r.height].join(' '); })`);
+    for (const width of [2200, 1500, 1100, 720]) {
+      await taille(width);
+      await sleep(200);
       const vues = [];
-      for (const [tab, filtre] of [['raws', 'all'], ['exports', 'all'], ['exports', 'kept'], ['raws', 'kept']]) {
+      for (const [tab, filtre, choisies] of [['raws', 'all'], ['exports', 'all'], ['exports', 'kept'], ['raws', 'kept'], ['raws', 'all', true]]) {
         await onglet(tab);
         await app.ev(`document.querySelector('[data-filter=${filtre}]').click()`);
         assert.equal(await app.ev(`document.querySelector('#expFilter').inert`), tab === 'exports');
-        vues.push((await barre()).filter(l => !l.startsWith('thumb'))); // le curseur, lui, glisse
-        if (width === 2200) await image(`barre-${tab}-${filtre}`);
+        if (choisies) await app.ev('selectAll()');
+        vues.push(await barre());
+        await image(`barre-${width}-${tab}-${filtre}${choisies ? '-selection' : ''}`);
       }
       for (const vue of vues) assert.deepEqual(vue, vues[0], `barre à ${width}`);
+      await app.ev('clearSel()');
     }
-    // collée en haut, elle y reste quand il ne reste qu'une ou deux photos ; la première est juste dessous
-    await app.ev(`document.querySelector('[data-filter=all]').click(); scrollTo(0, 99999)`);
-    await app.jusqu(`document.querySelector('.tools').classList.contains('stuck')`);
-    for (const geste of ['[data-filter=kept]', '[data-tab=exports]', '[data-tab=raws]']) {
-      await app.ev(`document.querySelector('${geste}').click()`);
-      await sleep(600);
-      assert.deepEqual(await app.ev(`[document.querySelector('.tools').classList.contains('stuck'), document.querySelector('.tools').getBoundingClientRect().top]`), [true, 12], geste);
-      assert.ok(await app.ev(`document.querySelector('#grid').getBoundingClientRect().top >= document.querySelector('.tools').getBoundingClientRect().bottom`), geste);
-    }
-    await app.ev('scrollTo(0, 0)');
+    // le bouton d'un panneau le ferme, puis le rouvre ; la photo du haut reste en haut
+    await taille(1100, 520);
+    await sleep(200);
+    await app.ev('scrollPane(1e5)');
+    await sleep(200);
+    const haut = () => app.ev('eye?.el.dataset.i'), avant = await haut();
+    assert.ok(avant > 0);
+    await app.clic('[data-panel=albums]');
+    await sleep(200);
+    assert.equal(await app.ev(`document.querySelector('#albums').checkVisibility()`), false);
+    await app.clic('[data-panel=albums]');
+    await sleep(200);
+    assert.deepEqual([await app.ev(`document.querySelector('#albums').checkVisibility()`), await haut()], [true, avant]);
     await app.send('Emulation.clearDeviceMetricsOverride');
-    await app.ev(`document.querySelector('[data-filter=all]').click()`);
+    await sleep(200);
+    await app.ev('scrollPane(0)');
+    // grille carrée, et retour
+    await app.clic('[data-mode=square]');
+    await image('7-grille-carree');
+    assert.equal(await app.ev(`new Set([...document.querySelectorAll('.tile')].map(t => t.offsetWidth + 'x' + t.offsetHeight)).size`), 1);
+    await app.clic('[data-mode=photo]');
     await app.clic('[data-exp=no]');
     assert.equal(await app.ev('S.list.length'), 6);
-    await app.clic(plus);
-    await choix(tr`${tr('Cacher')} les filtres ${tr('d’export')}`);
-    assert.deepEqual([await visible('#expFilter'), await app.ev('S.list.length')], [false, 8], 'rien ne filtre sans se voir');
+    await app.clic('#shown [data-do=noFilters]');
+    assert.equal(await app.ev('S.list.length'), 8);
     // au clavier : Entrée ouvre, les flèches vont d'une ligne à l'autre, Échap rend le focus au bouton
     await app.ev(`document.querySelector('${plus}').focus()`);
     await app.touche('Enter');
@@ -808,7 +829,7 @@ async function scenario() {
     assert.deepEqual([await ouvert(), await app.ev(`document.activeElement.matches('${plus}')`)], [false, true]);
     // sélection
     await app.ev('toggleSel(6)');
-    await app.clic('#selAll');
+    await app.touche('a', { ctrl: true });
     assert.equal(await app.ev('S.sel.size'), 8);
     await app.touche('Escape');
     // photo ouverte : le menu du bouton et celui du clic droit sont le même
@@ -819,7 +840,7 @@ async function scenario() {
     assert.equal(await app.ev('!lb.hidden'), true, 'Échap ferme le menu, pas la photo');
     await app.ev(`document.querySelector('#stage').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 }))`);
     assert.equal(await app.ev('ctx.innerText'), lignes);
-    await choix(tr`${tr('Montrer')} les réglages de prise de vue`);
+    await choix(tr('Montrer les informations'));
     assert.equal(await app.ev('S.info'), true);
     await app.touche('i');
     await app.touche('?');
@@ -850,7 +871,7 @@ async function scenario() {
     await app.jusqu(`document.body.dataset.view==='home'`);
     await app.ev(`location.hash = '#/favoris'`);
     await app.jusqu(`!!document.querySelector('.noFavs')`);
-    assert.deepEqual(await app.ev(`['.tools', '#q', '.noFavs a'].map(s => document.querySelector(s).checkVisibility())`), [false, false, true]);
+    assert.deepEqual(await app.ev(`[document.querySelector('.noFavs a').checkVisibility(), document.querySelector('#lrFilter').inert]`), [true, true]);
     assert.equal(await nombre(), '');
     await image('8-aucun-favori');
     await app.touche('p', { ctrl: true });

@@ -77,8 +77,10 @@ struct Card {
     n_exports: usize,
     n_raws: usize,
     n_videos: usize,
-    /// Photos gardées (RAW et photos finies) : l'avancement du tri, sur la carte de l'accueil. Voir `count_kept`.
+    /// Photos gardées (RAW et photos finies) : l'avancement du tri, sur la carte de l'accueil. Voir `count_flags`.
     n_kept: usize,
+    /// Photos sans marque : des RAW, ou des photos finies s'il n'y a pas de RAW (ce qu'on trie). Voir `count_flags`.
+    n_todo: usize,
     /// Photos qui ne sont qu'en ligne (voir `scan::online_only`).
     n_online: usize,
     unread: BTreeMap<String, usize>,
@@ -246,15 +248,19 @@ fn card(root: &Path, s: &Shoot, o: Option<&ShootState>) -> Card {
         n_raws: s.raws.len(),
         n_videos: s.videos.len(),
         n_kept: 0,
+        n_todo: 0,
         n_online: s.raws.iter().chain(&s.exports).filter(|p| p.online).count(),
         unread: s.unread.clone(),
     }
 }
 
 /// Le tri de chaque shooting, compté dans l'état déjà en mémoire (`cards` et `shoots` dans le même ordre).
-fn count_kept(cards: &mut [Card], shoots: &[Shoot], photos: &BTreeMap<String, store::PhotoState>) {
+fn count_flags(cards: &mut [Card], shoots: &[Shoot], photos: &BTreeMap<String, store::PhotoState>) {
+    let flag = |p: &scan::Photo| photos.get(&p.key).map_or(0, |x| x.flag);
     for (c, s) in cards.iter_mut().zip(shoots) {
-        c.n_kept = s.raws.iter().chain(&s.exports).filter(|p| photos.get(&p.key).is_some_and(|x| x.flag == 1)).count();
+        c.n_kept = s.raws.iter().chain(&s.exports).filter(|p| flag(p) == 1).count();
+        let sorted = if s.raws.is_empty() { &s.exports } else { &s.raws };
+        c.n_todo = sorted.iter().filter(|p| flag(p) == 0).count();
     }
 }
 
@@ -405,7 +411,7 @@ fn rescan() -> (Home, Arc<Vec<Shoot>>) {
     let state = app().state.lock().unwrap().clone();
     let mut home = home(root.as_deref(), &shoots, &state.shoots);
     (home.missing, home.unread, home.novice) = (missing, elsewhere, state.photos.is_empty());
-    count_kept(&mut home.shoots, &shoots, &state.photos);
+    count_flags(&mut home.shoots, &shoots, &state.photos);
     *app().shoots.lock().unwrap() = shoots.clone();
     if let Some(root) = root {
         if app().warmed.fetch_max(run, Ordering::SeqCst) < run {
@@ -2260,8 +2266,9 @@ mod tests {
             (shoots[0].exports[0].key.clone(), state(1)), // une photo finie gardée compte aussi
             ("autre/X.ARW".to_string(), state(1)),        // un autre shooting ne compte pas
         ]);
-        count_kept(&mut home.shoots, &shoots, &photos);
+        count_flags(&mut home.shoots, &shoots, &photos);
         assert_eq!(home.shoots[0].n_kept, 2);
+        assert_eq!(home.shoots[0].n_todo, 1); // C seul : les photos finies ne comptent que sans RAW
     }
 
     #[test]

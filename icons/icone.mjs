@@ -1,11 +1,11 @@
 // Refait icon.ico depuis les deux dessins : ui/logo.svg (40 px et plus) et petit.svg, simplifié (16 à 32 px) ; et installateur/cote.bmp,
 // l'image de ses pages d'accueil et de fin.
-//   node icons/icone.mjs     (demande Playwright)
+//   node icons/icone.mjs     (demande Playwright ; PLAYWRIGHT=chemin s'il est installé ailleurs)
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 
-const { chromium } = createRequire(import.meta.url)('playwright');
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright');
 const ici = import.meta.dirname, dessin = f => `data:image/svg+xml;base64,${fs.readFileSync(path.join(ici, f)).toString('base64')}`;
 const navigateur = await chromium.launch(), page = await navigateur.newPage();
 const images = [];
@@ -18,8 +18,8 @@ for (const t of [32, 16, 20, 24, 40, 48, 64, 128, 256]) {
 // cote.bmp : 164 × 314, la taille de NSIS ; dessinée au double, Windows la réduit ou l'agrandit selon l'écran
 const [L, H] = [328, 628];
 await page.setViewportSize({ width: L, height: H });
-await page.setContent(`<body style="margin:0;height:${H}px;background:linear-gradient(#b8305a,#f2603f 55%,#ffb35c);display:grid;place-items:center">
-  <img width="236" height="236" src="${dessin('../ui/logo.svg')}" style="filter:drop-shadow(0 14px 26px rgb(90 16 40/.45))">`);
+await page.setContent(`<body style="margin:0;height:${H}px;background:#111;display:grid;place-items:center">
+  <img width="236" height="236" src="${dessin('../ui/logo.svg')}">`);
 const pixels = await page.evaluate(async ([src, l, h]) => {
   const im = new Image();
   im.src = src;

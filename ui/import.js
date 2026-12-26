@@ -16,35 +16,32 @@ async function showImport() {
   const mine = ++turn, home = await call('get_home');
   if (mine !== turn) return;
   leave();
-  S.home = home;
   rooted(home.root);
+  setHome(home);
   remember(home.shoots);
   if ($('#toast button')?.onclick === undo) $('#toast').hidden = true; // ce geste s'annule depuis sa page
   document.body.dataset.view = 'import';
+  drawPanels();
   document.title = `${tr('Nouvelle collection')} · Passevue`;
   const visit = ++imp.visit;
+  S.shoot = null;
   if (!home.root) {
+    if (home.missing) {
+      return welcome('Dossier de photos introuvable', tr`${home.missing} ne répond pas. Rebranchez le disque (ou réveillez le lecteur réseau), puis cliquez sur « Réessayer ».`, 'Choisir un autre dossier', true);
+    }
     return welcome('Où ranger vos photos ?',
       'Choisissez ou créez le dossier qui réunira toutes vos collections. Chacune y aura son propre dossier.', 'Choisir le dossier de photos');
   }
-  S.shoot = null;
-  S.size = sizeFor();
-  view.innerHTML = `<div id="import">
-    <header class="page"><h1>${tr('Nouvelle collection')}</h1><p id="impSay" role="status"></p></header>
-    <nav class="cats favShoots" id="impFrom" aria-label="${tr('Où sont les photos')}"></nav>
-    <div class="tools glass" hidden>${crumb(tr('Nouvelle collection'))}<button data-imp="all"></button>${sizeTool()}</div>
-    <div class="gridWrap" id="impDays"></div>
-  </div>
-  <div id="impbar" class="glass" hidden>
-    <span id="impCount" role="status"></span>
-    <button data-imp="none">${tr('Tout décocher')}</button>
-    <button class="primary" data-imp="import">${tr('Importer…')}</button>
-  </div>`;
+  view.innerHTML = `<header class="head" id="impHead"><div class="who"><h1>${tr('Nouvelle collection')}</h1><p id="impSay" role="status"></p></div>
+      <nav class="cats" id="impFrom" aria-label="${tr('Où sont les photos')}"></nav>
+      <button class="btn line" data-imp="all" hidden></button></header>
+    <main id="import" class="pane"><div class="gridWrap" id="impDays"></div></main>`;
+  $('#impbar').hidden = false;
+  $('#impbar').onclick = impClick;
   paintSize();
-  scrollTo(0, 0);
-  $('#import').addEventListener('click', impClick);
-  $('#impbar').addEventListener('click', impClick);
+  paintImport();
   // la page cache déjà l'image cassée ; la case dit pourquoi elle est vide, et se coche comme les autres
+  for (const el of [$('#impHead'), $('#import')]) el.addEventListener('click', impClick);
   $('#import').addEventListener('error', e => {
     const tile = e.target.closest('.tile');
     if (tile) $('figcaption', tile).textContent = tr`${imp.items[tile.dataset.n].name} · Aperçu illisible`;
@@ -153,7 +150,7 @@ const impTile = (p, i) => {
 function drawImport() {
   drawSources();
   const fresh = imp.items.filter(p => p.known === null).length, days = $('#impDays');
-  $('#import .tools').hidden = !imp.items.length;
+  $('[data-imp=all]').hidden = !imp.items.length;
   const videos = imp.items.filter(p => p.video).length, photos = imp.items.length - videos;
   const say = [photos && count(photos, 'photo'), videos && count(videos, 'vidéo'),
     imp.items.length > fresh && count(imp.items.length - fresh, 'déjà importée')].filter(Boolean).join(' · ');
@@ -176,7 +173,6 @@ function drawImport() {
   imp.tiles = [...days.querySelectorAll('.tile')];
   layoutImport();
   paintImport();
-  glass();
 }
 
 function layoutImport() {
@@ -196,8 +192,8 @@ function paintImport() {
     b.textContent = !all.length ? tr('Tout est déjà importé') : `${tr(done ? 'Décocher' : 'Cocher')} ${tr(b.dataset.day ? 'ce jour' : 'tout')} (${nb(all.length)})`;
   }
   const picked = impPicked();
-  $('#impbar').hidden = !picked.length;
-  $('#impCount').textContent = tr`${count(picked.length, 'photo')} cochée${picked.length > 1 ? 's' : ''}, ${megabytes(impWeight(picked))}`;
+  $('#impbar').inert = !picked.length;
+  $('#impCount').textContent = picked.length ? tr`${count(picked.length, 'photo')} cochée${picked.length > 1 ? 's' : ''}, ${megabytes(impWeight(picked))}` : tr('Aucune photo cochée');
 }
 
 const impWeight = photos => photos.reduce((sum, p) => sum + p.size, 0);
@@ -248,9 +244,9 @@ addEventListener('keydown', e => {
   } else if (e.key.toLowerCase() === 'a' && e.ctrlKey && imp.items.length) {
     e.preventDefault();
     impSet(imp.items.filter(p => p.known === null), true);
-  } else if (e.key === 'Escape') {
-    // rien n'est perdu : la page retrouve ses coches en revenant
-    if (imp.sel.size) toast(tr`${count(imp.sel.size, 'photo')} encore cochée${imp.sel.size > 1 ? 's' : ''} : « Nouvelle collection » les retrouve.`);
+  } else if (e.key === 'Escape' && !e.target.matches?.('input') && (!narrow.matches || panel.hidden)) {
+    // des photos cochées : Échap ne quitte pas la page, « Tout décocher » d'abord
+    if (imp.sel.size) return toast(tr`${count(imp.sel.size, 'photo')} encore cochée${imp.sel.size > 1 ? 's' : ''}. Pour quitter la page : « Collections », elles le resteront.`);
     location.hash = '#/';
   }
 });
@@ -333,8 +329,13 @@ async function runImport(name, place, add) {
   menu.textContent = '';
   $('#impMore').textContent = '';
   button('Arrêter', stop);
-  dlg.oncancel = e => running && e.preventDefault(); // Échap ne coupe pas une copie
-  dlg.onkeydown = e => running && e.key === 'Escape' && e.preventDefault(); // même deux fois de suite
+  // Échap ne coupe pas une copie, même deux fois de suite. Rien à rendre : un `false` annulerait toutes les touches de la boîte
+  dlg.oncancel = e => {
+    if (running) e.preventDefault();
+  };
+  dlg.onkeydown = e => {
+    if (running && e.key === 'Escape') e.preventDefault();
+  };
   if (!dlg.open) dlg.showModal();
   const progress = setInterval(async () => {
     if (stopped) return stop(); // cliqué avant que Rust ait commencé : son départ l'efface
@@ -372,7 +373,7 @@ async function runImport(name, place, add) {
   if (document.body.dataset.view === 'import') drawImport();
   const left = picked.length - r.done.length;
   const home = await invoke('get_home').catch(() => null);
-  if (home) S.home = home;
+  if (home) setHome(home);
   const opens = home?.shoots.some(s => s.rel === r.rel);
   const open = () => {
     close();
@@ -380,6 +381,7 @@ async function runImport(name, place, add) {
   };
   const summary = [tr`${count(r.copied, 'photo')} copiée${r.copied > 1 ? 's' : ''} dans « ${r.name} »`,
     r.already && tr`${nb(r.already)} déjà présente${r.already > 1 ? 's' : ''}`].filter(Boolean).join(', ') + '.';
+  if (!left) $('#impDlg [name=name]').value = ''; // la prochaine collection aura le sien
   if (!left && opens && !r.renamed.length && !r.kept.length) {
     open();
     return toast(summary);

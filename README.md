@@ -31,13 +31,20 @@ Au premier lancement, choisir le dossier de photos (celui d'une seule collection
 Les miniatures se préparent en tâche de fond, avec le temps restant en bas à gauche ; on peut naviguer et trier tout de suite. La
 page ouverte passe d'abord : la préparation s'arrête le temps de fabriquer les images qu'elle demande.
 
-Photo ouverte, la barre du bas a toujours les mêmes boutons au même endroit : `‹` Rejeter, Favori, Garder, les cinq étoiles `›`. En haut à droite,
+La fenêtre suit les codes de Lightroom : des barres et des panneaux gris autour des photos, sombres d'origine (« Réglages » : Sombre,
+Crépuscule, Clair ou Automatique). À gauche, une bande d'outils (« Nouvelle collection », « Collections », « Filtres ») ouvre et ferme deux
+panneaux : la liste des collections, par catégorie, et les filtres. Dans une fenêtre de moins de 1 000 points de large, un panneau se
+pose par-dessus la page. La barre du bas porte les deux grilles (à proportions exactes, ou carrée avec le nom et le format autour de la
+photo), « Trier par », le nombre de photos, les gestes sur la sélection et la taille des miniatures.
+
+Photo ouverte, elle prend la place de la grille ; dessous, la pellicule (que son bouton cache), puis les mêmes boutons au même endroit :
+`‹` les cinq étoiles, Favori, la rafale, Rejeter, Garder `›`, « Entière » ou « Agrandir », et les informations. En haut à droite,
 « Voir l'export » ou « Voir le RAW », « Plus » et « Fermer ». Tant qu'aucune photo n'a jamais été triée, une phrase sous la photo dit quoi faire ; elle s'en va après la première.
 
 « Plus », au bout de chaque barre (collection, favoris, sélection, photo ouverte), réunit ce qui sert moins souvent, avec la touche de
 chaque geste ; le clic droit sur la photo ouverte donne le même menu. `?` montre toutes les touches sur une seule feuille, sur toutes les
-pages. Les filtres d'étoiles et d'export se montrent ou se cachent depuis « Plus », et le choix est retenu ; ceux d'étoiles se montrent
-dès la première, ceux d'export sont ouverts d'office pour qui a déjà trié des photos. Cacher un groupe éteint ses filtres.
+pages. Un filtre qui ne sert pas à la collection ou à l'onglet affichés reste à sa place, éteint. Une collection retrouve ses filtres et sa
+place quand on y revient, jusqu'à la fermeture de Passevue.
 
 | Dans une photo ouverte | Touche |
 |---|---|
@@ -51,14 +58,14 @@ dès la première, ceux d'export sont ouverts d'office pour qui a déjà trié d
 | Garder cette photo, rejeter le reste de la rafale | `G` |
 | Annuler le dernier geste (dans la grille aussi) | `Ctrl`+`Z` |
 | Avant / après : le RAW d'un export, l'export d'un RAW | `R` |
-| Réglages de prise de vue (vitesse, ouverture, ISO, focale, heure, objectif) | `I` |
+| Informations (vitesse, ouverture, ISO, focale, objectif, date, dossier) | `I` |
 | Diaporama (tout l'écran, photo suivante toutes les 4 s, en boucle) | `D` |
 | Copier la photo, à coller ailleurs | `Ctrl`+`C` |
 | Fermer | `Échap` |
 | Toutes les touches | `?` |
 
-`I` ajoute sous le nom une ligne « 1/1000 s · f/2,8 · ISO 6400 · 85 mm · 22:05:10 · objectif », lue dans le RAW (pour un
-export aussi : celui dont il vient), sinon dans le JPEG ; elle reste ouverte ou fermée d'une fois sur l'autre.
+`I` ouvre à droite le panneau des informations, lues dans le RAW (pour un export aussi : celui dont il vient), sinon dans le JPEG ; il
+reste ouvert ou fermé d'une fois sur l'autre.
 
 Diaporama : il passe la liste affichée (onglet, filtres ou favoris) sans barre ni flèches, le curseur disparaît après 2 s
 d'immobilité, et chaque photo n'apparaît qu'une fois nette. `←` `→` avancent à la main ; `Échap`, `D`, un clic ou une autre
@@ -69,12 +76,12 @@ d'une rafale au même endroit. Quand l'image rangée dans le RAW est réduite, l
 5184 × 3888 » : à 100 %, la netteté ne se juge que sur cet aperçu. Avec le JPEG de l'appareil à côté, c'est lui qui s'affiche.
 
 Dans l'onglet RAW, « exporté » marque un RAW qui a déjà un export, et les filtres « Exportés » et « Sans export »
-apparaissent quand il y a des deux (« Plus » les cache). `R` garde le zoom : si l'export est recadré, les deux images ne se superposent pas.
+servent quand il y a des deux. `R` garde le zoom : si l'export est recadré, les deux images ne se superposent pas.
 
 Rafales, dans l'onglet RAW : au moins trois photos prises à une seconde d'écart au plus (heure lue dans le RAW). Dans la grille,
 un trait sous chacune et leur nombre sur la première ; photo ouverte, « rafale, photo 3 sur 8 ». `G` garde la photo
 affichée et rejette les autres photos de la rafale qui ne sont ni triées ni en favori, puis passe à la rafale suivante. Il ne touche
-que les photos affichées par les filtres en cours. Dans « Gardées », pour une seconde passe, il rejette aussi les autres gardées.
+que les photos affichées par les filtres en cours. La toute première fois, il dit ce qu'il va faire et attend un second appui. Dans « Gardées », pour une seconde passe, il rejette aussi les autres gardées.
 
 `Ctrl`+`Z` annule le dernier geste en entier (une marque, un `G`, 500 photos rejetées d'un coup), puis celui d'avant, jusqu'à
 l'ouverture de Passevue. Un geste sur plusieurs photos affiche aussi un message avec un bouton « Annuler », pendant 10 secondes ou
@@ -99,6 +106,8 @@ d'autres logiciels, ne marquent rien : un message rappelle les touches de Passev
 | Au moins deux photos sélectionnées : ouvrir celles-ci seulement | `Entrée` |
 | Favori, Garder, Rejeter, Enlever la marque | `F` `P` `X` `U` |
 | Étoiles, les enlever | `1` à `5`, `0` |
+| Étendre la sélection | `Maj`+flèches |
+| Cocher la photo encadrée | `Ctrl`+`Espace` |
 
 Les flèches partent de la photo encadrée, ou de celle sous la souris si elle vient de bouger. `Tab` entre dans la grille à la dernière photo
 encadrée, et en sort au `Tab` suivant. Une photo qui quitte le filtre laisse le cadre à la suivante.
@@ -109,17 +118,17 @@ l'autre au même zoom, et `↑` `↓`, `G` et le diaporama s'en tiennent à elle
 avant. `Espace` ouvre la photo encadrée parmi toutes les autres.
 
 Partout : `Ctrl`+`+`, `Ctrl`+`−` et `Ctrl`+molette agrandissent ou réduisent toute la page, `Ctrl`+`0` revient à la taille normale. Cet
-agrandissement n'est pas retenu à la fermeture. `F5` relit le dossier de photos sans rien perdre de la page.
+agrandissement n'est pas retenu à la fermeture. `F6` va de la barre du haut aux panneaux, à la page et à la barre du bas. `F5` relit le dossier de photos sans rien perdre de la page.
 
 Lecteurs d'écran : chaque photo de la grille dit son nom et son état (« A7V09349, gardée, favori ») ; photo ouverte, chaque
 changement et chaque message sont annoncés. Vérifié par ce que Windows reçoit (UI Automation), **pas en écoutant** le Narrateur ou NVDA. Les
 thèmes de contraste de Windows sont suivis ; vérifié par simulation.
 
-En faisant défiler une collection ou les favoris, la barre d'onglets et de filtres reste en haut, avec le titre et la flèche
-de retour aux collections. La taille des miniatures est retenue à part pour les RAW et pour les autres photos.
+Changer la taille des miniatures, la fenêtre, les panneaux ou un filtre laisse sous les yeux la photo du haut. La taille des miniatures est
+retenue à part pour les RAW, pour les autres photos et pour l'accueil.
 Une collection s'ouvre sur l'onglet choisi la dernière fois (« Photos » ou « RAW »), s'il a des photos.
 
-« Nouvelle collection », sur l'accueil : importer des photos d'une carte SD. La carte branchée s'ouvre d'elle-même (lecteur
+« Nouvelle collection », sur l'accueil et en haut de la bande d'outils : importer des photos d'une carte SD. La carte branchée s'ouvre d'elle-même (lecteur
 amovible, ou disque avec un dossier `DCIM`) ; « Autre dossier… » sert pour le reste. Les photos sont rangées par jour ; on les coche
 une par une (`Maj`+clic pour une plage, `Espace` au clavier), par jour, ou toutes (`Ctrl`+`A`). « Déjà importée » : même nom et même
 poids quelque part dans le dossier de photos ; « Cocher tout » les laisse de côté. `Échap` revient à l'accueil sans perdre les coches.
@@ -136,12 +145,13 @@ poids quelque part dans le dossier de photos ; « Cocher tout » les laisse de c
 
 Où en est le tri : chaque filtre porte le nombre de photos de l'onglet qu'il montre (« Gardées 30 », « À trier 492 »),
 et la carte de l'accueil dit « 534 RAW · 33 photos · 12 gardées » (photos gardées dans les deux onglets).
+Une fois le tri commencé, la liste des collections dit ce qu'il reste : « 47 à trier », puis « triée ».
 
-Marques, dans la grille : cadre jaune pour une photo gardée, barre et image grisée pour une rejetée, cœur jaune
-pour un favori. Photo ouverte, l'état s'écrit en haut (« Gardée » en jaune, « Rejetée » en blanc) et se lit sur les boutons :
-cœur plein, « Garder » en jaune plein, « Rejeter » en clair.
+Marques, en bas à gauche de la miniature : un drapeau plein pour une photo gardée, un drapeau barré et l'image grisée pour une rejetée, puis
+les étoiles ; à droite, un cœur pour un favori. Photo ouverte, l'état s'écrit en haut (« Gardée », « Rejetée ») et se lit sur les
+boutons, clairs quand ils sont en service.
 
-Dans la grille : coche au survol pour sélectionner, `Maj`+clic pour une plage, `Ctrl`+`A` pour tout prendre.
+Dans la grille : coche au survol ou `Ctrl`+clic pour sélectionner, `Maj`+clic pour une plage (plus près, elle raccourcit), `Ctrl`+`A` pour tout prendre.
 Le cœur au survol met une photo en favori sans l'ouvrir. `F` `P` `X` `U` marquent aussi depuis la grille : la sélection
 s'il y en a une, sinon la dernière photo désignée : sous la souris dès qu'elle bouge (ou sa molette), encadrée après `Échap`
 depuis une photo ouverte ou un déplacement au clavier. La barre de sélection a les mêmes gestes (un second clic les défait).
@@ -182,8 +192,7 @@ Au retour, taper ou coller les numéros choisis dans le champ du haut (« 9349 9
 garde que ces photos, prêtes pour `Ctrl`+`A` puis `F` ou `P`, même avec le curseur encore dans
 le champ. `Entrée` garde les numéros et rend les touches au tri.
 
-Page Favoris : les collections de la plus récente à la plus ancienne, avec un bouton par collection au-dessus de la grille quand il y en
-a plusieurs. Un RAW mis en favori pendant le tri se montre par son export dès qu'il en a un (`R` montre le RAW). Photo ouverte,
+Page Favoris : les collections de la plus récente à la plus ancienne, chacune avec sa ligne dans le panneau « Filtres ». Un RAW mis en favori pendant le tri se montre par son export dès qu'il en a un (`R` montre le RAW). Photo ouverte,
 le nom de la collection y mène. Un favori retiré disparaît de la page quand la photo se ferme.
 
 Retrouver une collection, sur l'accueil : taper directement, sans cliquer dans le champ. Chaque mot doit se trouver dans le
@@ -197,8 +206,8 @@ les noms des RAW (`A7V09349, A7V09351, …`). Dans Lightroom, Bibliothèque, cho
 puis `Ctrl`+`F`, « Nom de fichier », « Contient », et coller : seules ces photos restent affichées.
 
 Couverture d'une collection : sans choix, c'est son premier export horizontal (un RAW seulement s'il n'y a
-aucun export). « Utiliser en couverture », dans le « Plus » d'une photo ouverte ou au clic droit, en choisit une autre. En haut de la collection, faire glisser
-la photo du bandeau pour la recadrer (ou les flèches, quand le bandeau a le focus) : le cadrage est retenu et repris sur l'accueil.
+aucun export). « Utiliser en couverture », dans le « Plus » d'une photo ouverte ou au clic droit, en choisit une autre. Dans
+« Modifier le titre, la catégorie… » (« Plus »), faire glisser la photo pour la recadrer (ou les flèches) : le cadrage est repris sur l'accueil.
 
 ## Langue
 
@@ -240,7 +249,7 @@ la sienne.
 - Dans une collection, les RAW sont rangés par heure de prise de vue (lue dans le fichier), puis par nom : le compteur de l'appareil
   repart à 0001 après 9999. Un export sans heure prend celle de son RAW ; une photo sans heure
   du tout, ou à l'heure vide (horloge jamais réglée), va à la fin.
-- « Trier par », dans la barre d'une collection : les plus anciennes d'abord (d'office), les plus récentes d'abord, ou le nombre
+- « Trier par », dans la barre du bas : les plus anciennes d'abord (d'office), les plus récentes d'abord, ou le nombre
   d'étoiles (à égalité, l'ordre de prise de vue). Le choix vaut pour toutes les collections. Une photo notée pendant que l'on trie
   par étoiles garde sa place jusqu'à la fermeture de la photo ouverte ou au prochain affichage de la grille. Les favoris ont leur
   propre choix, d'office par collection. L'accueil, lui, reste rangé de la collection la plus récente à la plus ancienne.
@@ -261,7 +270,7 @@ n'apparaît que si Lightroom ou Lightroom Classic est installé. Si les deux le 
 
 ## Ouvrir une collection dans LightCraft
 
-« Ouvrir dans LightCraft », sous le bouton de Lightroom et dans « Plus », montre la collection et ses étoiles dans LightCraft, le
+« Ouvrir dans LightCraft », à côté du bouton de Lightroom et dans « Plus », montre la collection et ses étoiles dans LightCraft, le
 logiciel libre d'ArtCraft. Le bouton n'apparaît que si LightCraft est installé. Il range ses photos dans une photothèque :
 celles qu'il n'a pas encore y sont ajoutées là où elles sont, sans copie. Ce qui suit vaut pour LightCraft 0.24.
 
@@ -302,7 +311,7 @@ dans Bridge (note -1) se montre sans étoile ; annuler les étoiles qu'on lui do
   sélectionner les photos, menu Métadonnées, « Lire les métadonnées depuis les fichiers » (noms relevés dans les textes de Classic
   16.1). Cette lecture remplace **aussi les réglages de développement** du catalogue par ceux du fichier, sans annulation possible,
   dit Classic en anglais (sa version française dit par erreur le contraire) : une retouche jamais enregistrée en `.xmp` peut être perdue.
-- Passevue montre la marche à suivre à la toute première photo notée : celle du programme ouvert, ou les deux si elle ne sait pas
+- Passevue propose la marche à suivre à la toute première photo notée (« Comment faire ») : celle du programme ouvert, ou les deux si elle ne sait pas
   lequel sert ; rien si aucun n'est installé. Ensuite, s'il est ouvert, elle le rappelle aux premières étoiles données depuis le dernier retour dans sa fenêtre,
   avec un bouton « Comment faire ».
 - Dans l'autre sens, une étoile donnée dans Lightroom arrive dans Passevue dès que Lightroom a écrit son `.xmp`, en trois
@@ -313,11 +322,11 @@ dans Bridge (note -1) se montre sans étoile ; annuler les étoiles qu'on lui do
 
 Passevue lit dans le même fichier :
 
-- les étoiles, affichées en haut à droite de la miniature et dans la barre de la photo ouverte ;
+- les étoiles, affichées en bas à gauche de la miniature et dans la barre de la photo ouverte ;
 - le fait que la photo a des réglages de développement (`crs:HasSettings`), montré par le badge « ± ».
 
-Un export reprend les notes du RAW dont il vient. Dans une collection, le groupe « Étoiles » de la barre d'outils filtre
-par nombre d'étoiles minimal et par photos retouchées ; il n'apparaît que si l'onglet en contient, et « Plus » le cache.
+Un export reprend les notes du RAW dont il vient. Dans une collection, le groupe « Étoiles » du panneau « Filtres » trie
+par nombre d'étoiles minimal et par photos retouchées ; il est éteint tant que l'onglet n'en contient pas.
 Les drapeaux et les couleurs de Lightroom ne sont pas lus. 
 Passevue peut rester ouverte pendant un export Lightroom : en revenant dans sa fenêtre, elle relit le dossier et, s'il a
 changé (photos ajoutées, retirées, renommées ou ré-exportées), réaffiche la page en gardant l'onglet, les filtres et le défilement. Elle ne le fait
@@ -346,7 +355,7 @@ copiée dans les deux dossiers reprend sa marque dans le nouveau, puis chaque do
 sous-dossier, le dossier du dessus, ou la même photothèque sur un disque qui a changé de lettre garde le tri.
 
 Si le dossier de photos n'est pas joignable (disque débranché, lecteur réseau endormi), l'accueil le nomme et propose « Réessayer » :
-rien n'est oublié. Une lecture du dossier qui dépasse 300 ms affiche « Lecture du dossier… » en bas à droite.
+rien n'est oublié. Une lecture du dossier qui dépasse 300 ms affiche « Lecture du dossier… » en bas à gauche.
 
 Disque plein : si les miniatures ne peuvent plus être enregistrées, un message le dit une fois et la préparation s'arrête. Les photos
 s'affichent quand même, plus lentement. La préparation reprend au lancement suivant.
@@ -378,6 +387,8 @@ cargo test
 cargo build --release   # → target\release\planche.exe
 ```
 
+Police : Source Sans 3, d'Adobe, sous licence libre OFL (`ui/polices/LICENCE-SourceSans.txt`). Les icônes sont dessinées pour Passevue.
+
 Installateur à envoyer (un seul fichier, avec `cargo install tauri-cli --locked` une fois pour toutes) :
 `node installateur/construire.mjs`. Ce script retire de l'exe le nom du compte Windows ; `cargo tauri build` seul l'y laisserait.
 `installateur/` contient aussi les textes de l'installateur et les règles qui protègent le tri. Avant un envoi, augmenter `version` dans
@@ -388,6 +399,8 @@ Essai de l'interface dans la vraie application, sur une petite photothèque fabr
 installer, moins d'une minute), à relancer avant chaque livraison : `node essais/scenario.mjs`.
 `$env:LANGUE = "en"` le joue en anglais, où aucun mot français ne doit paraître à l'écran.
 Un autre essai tourne déjà sur ce PC : `PLANCHE_PORT=9710`, sinon l'un piloterait la fenêtre de l'autre.
+
+Voir l'interface seule sans Windows ni compilation (Chromium et Playwright, faux dossier de photos) : `node essais/apercu.mjs sortie/`.
 
 Textes : le français s'écrit dans le code, précédé de `tr`, et l'anglais dans `ui/langue.js`, sous la même phrase. Un oubli s'affiche en
 français ; `node essais/textes.mjs`, que le scénario lance aussi, nomme les phrases sans traduction et celles qui ne servent plus.

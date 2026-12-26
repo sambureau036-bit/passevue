@@ -78,7 +78,7 @@ export async function lance({ data, root, exe = EXE, port = PORT, webview = 'web
   const molette = async (p, deltaY) => { await souris('mouseWheel', p, { deltaX: 0, deltaY }); await sleep(500); };
   const ouvre = async rel => {
     await ev(`location.hash='#/s/'+encodeURIComponent(${JSON.stringify(rel)})`);
-    await jusqu(`S.shoot?.rel===${JSON.stringify(rel)} && !!document.querySelector('.tools')`);
+    await jusqu(`S.shoot?.rel===${JSON.stringify(rel)} && document.body.dataset.view==='shoot' && !view.inert`);
   };
   const capture = async fichier => {
     await sleep(500);
