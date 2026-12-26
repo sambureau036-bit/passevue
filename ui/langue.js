@@ -232,7 +232,7 @@ const EN = {
     'LightCraft is already open and cannot take anything in. Close it, then click again: the collection will open there with its stars.',
   'Étoiles mises à jour : {0}.': 'Stars updated: {0}.',
   'LightCraft a déjà les mêmes photos dans un autre dossier, et ne les ajoute pas ici : {0}.': 'LightCraft already has the same photos in another folder and does not add them here: {0}.',
-  'D’autres étoiles ont été données dans LightCraft, et y restent : {0}.': 'Other stars were set in LightCraft and stay there: {0}.',
+  'LightCraft a déjà d’autres étoiles, et les garde : {0}.': 'LightCraft already has other stars and keeps them: {0}.',
   'Les étoiles des photos qu’il a déjà n’ont pas pu être mises à jour.': 'The stars of photos it already has could not be updated.',
   'S’il s’ouvre sans vos photos, cliquez de nouveau.': 'If it opens without your photos, click again.',
   'Il n’ouvre qu’un dossier à la fois. Dans d’autres dossiers : {0}.': 'It opens one folder at a time. In other folders: {0}.',

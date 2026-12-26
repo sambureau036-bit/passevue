@@ -878,27 +878,26 @@ fn open_lightroom(rel: String) -> Result<Sent, String> {
     Ok(Sent { classic, running: running[classic as usize], folder, elsewhere })
 }
 
-/// Ouvre les RAW d'une collection dans LightCraft, ou ses photos si elle n'en a pas, avec leurs étoiles.
-/// shortcut: les étoiles d'une photo sans RAW, gardées dans state.json, ne partent pas
+/// Ouvre une collection dans LightCraft, avec ses étoiles : ses RAW, et ses photos qui n'en ont pas.
 #[tauri::command(async)]
-fn open_lightcraft(rel: String) -> Result<lightcraft::Opened, String> {
+fn open_lightcraft(handle: tauri::AppHandle, rel: String) -> Result<lightcraft::Opened, String> {
     let root = root()?;
     let shoots = rescan().1;
     let s = shoots.iter().find(|s| s.rel == rel).ok_or("Cette collection n'existe plus : son dossier a été déplacé, renommé ou supprimé.")?;
-    let photos = if s.raws.is_empty() { &s.exports } else { &s.raws };
-    let folders = Folders::of(&root, photos.iter());
-    let shown: Vec<_> = photos
-        .iter()
+    let photos = || s.raws.iter().chain(s.exports.iter().filter(|p| !p.files.contains_key("raw")));
+    let folders = Folders::of(&root, photos());
+    let sorted = |key: &str| app().state.lock().unwrap().photos.get(key).map_or(0, |p| p.stars);
+    let shown: Vec<_> = photos()
         .filter(|p| !p.online) // l'ajouter ferait télécharger tout le fichier
         .map(|p| match p.files.get("raw") {
             Some(raw) => (root.join(raw), note(&root, &folders, raw).map(|n| n.stars)),
-            None => (root.join(&p.src), None),
+            None => (root.join(&p.src), Some(sorted(&p.key))),
         })
         .collect();
     if shown.is_empty() {
         return Err("Cette collection n'a pas de photo à ouvrir dans LightCraft.".into());
     }
-    lightcraft::open(&app().data, &root.join(&s.rel), &shown)
+    lightcraft::open(&app().data, handle.path().picture_dir().ok(), &root.join(&s.rel), &shown)
 }
 
 /// Un programme de ce nom, à la majuscule près, tourne en ce moment.

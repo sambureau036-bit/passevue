@@ -310,7 +310,7 @@ async function openLightcraft({ rel }) {
   const text = [
     tr('La collection s’ouvre dans LightCraft…'),
     sent.rated && tr`Étoiles mises à jour : ${count(sent.rated, 'photo')}.`,
-    sent.kept && tr`D’autres étoiles ont été données dans LightCraft, et y restent : ${count(sent.kept, 'photo')}.`,
+    sent.kept && tr`LightCraft a déjà d’autres étoiles, et les garde : ${count(sent.kept, 'photo')}.`,
     sent.elsewhere && tr`LightCraft a déjà les mêmes photos dans un autre dossier, et ne les ajoute pas ici : ${count(sent.elsewhere, 'photo')}.`,
     sent.failed && tr('Les étoiles des photos qu’il a déjà n’ont pas pu être mises à jour.'),
   ].filter(Boolean).join(' ');
@@ -1342,7 +1342,7 @@ async function lightroomTip(marks, done) {
   $('#lrCloud').hidden = classic && !cloud;
   $('#lrClassic').hidden = cloud && !classic;
   tipped = cloud || classic;
-  if (!localStorage.lrHelp) {
+  if (!localStorage.lrHelp && S.shoot?.lightroom !== false) { // sans Lightroom sur ce PC, rien à expliquer
     localStorage.lrHelp = tipped = true;
     $('#lrDlg').showModal();
     return '';

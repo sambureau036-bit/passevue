@@ -18,7 +18,7 @@ const SENT: &str = "lightcraft.json";
 /// Une commande de Windows tient en 32 767 caractères, le chemin du programme compris.
 const ROOM: usize = 30_000;
 
-/// Une photo à montrer : son chemin, et les étoiles de son `.xmp`, s'il y en a un.
+/// Une photo à montrer : son chemin, et ses étoiles : celles du `.xmp` de son RAW, s'il y en a un ; sans RAW, celles du tri.
 pub type Shown = (PathBuf, Option<u8>);
 
 #[derive(Serialize, Default, Debug, PartialEq)]
@@ -43,17 +43,27 @@ pub fn installed() -> Option<PathBuf> {
     [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].into_iter().filter_map(declared).map(|p| PathBuf::from(p.trim_matches('"'))).find(|p| p.is_file())
 }
 
-/// La photothèque qu'il ouvrira, si elle existe déjà : la dernière ouverte, sinon celle d'office.
+/// La photothèque qu'il ouvrira : la dernière ouverte, sinon celle d'office, dans `pictures`, qu'il crée à sa première ouverture.
+/// `None` : la dernière ouverte n'est plus là. Il le dira lui-même ; en créer une autre à sa place cacherait la vraie.
 /// shortcut: réglé sur « Ask me », il peut en ouvrir une autre ; c'est la dernière ouverte qui reçoit les étoiles
-fn library() -> Option<PathBuf> {
+fn library(pictures: Option<PathBuf>) -> Option<PathBuf> {
+    const NAME: &str = "LightCraft Library";
     let var = |name| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let exists = |dir: &PathBuf| dir.join("catalog.snap").is_file() || dir.join("catalog.log").is_file();
+    if let Some(chosen) = var("LIGHTCRAFT_LIBRARY") {
+        return Some(chosen);
+    }
     let last = || {
         let settings = var("LIGHTCRAFT_CONFIG_DIR").or_else(|| Some(var("APPDATA")?.join("LightCraft")))?;
         let ui: Value = serde_json::from_slice(&std::fs::read(settings.join("ui.json")).ok()?).ok()?;
         ui["settings"]["libraryPath"].as_str().filter(|p| !p.is_empty()).map(PathBuf::from)
     };
-    let usual = || Some(var("USERPROFILE")?.join("Pictures").join("LightCraft Library"));
-    var("LIGHTCRAFT_LIBRARY").or_else(last).or_else(usual).filter(|dir| dir.join("catalog.snap").is_file())
+    if let Some(last) = last() {
+        return Some(last).filter(exists);
+    }
+    // le dossier Images peut être ailleurs (OneDrive), mais une photothèque déjà dans Pictures y reste, comme chez lui
+    let home = || Some(var("USERPROFILE")?.join("Pictures").join(NAME));
+    home().filter(exists).or_else(|| Some(pictures?.join(NAME))).or_else(home)
 }
 
 /// Un chemin tel que Windows l'écrit, et sa forme à comparer : ni les barres ni la casse n'y comptent.
@@ -66,20 +76,25 @@ fn key(path: &str) -> String {
 
 /// Les étoiles à donner à des photos de la photothèque (étoiles → photos), et combien gardent les leurs. `known` : ses photos, avec
 /// leurs étoiles. `sent` : les dernières que LightCraft a eues d'ici. Tant qu'il a encore celles-là (ou aucune), il reçoit les
-/// nouvelles ; s'il en a d'autres, elles ont été données chez lui, et y restent.
-fn plan(photos: &[Shown], known: &HashMap<String, (u64, u8)>, sent: &mut BTreeMap<String, u8>) -> (BTreeMap<u8, Vec<u64>>, usize) {
+/// nouvelles ; s'il en a d'autres, elles ont été données chez lui, et y restent. Un nombre négatif de `sent` : des étoiles qu'il a
+/// lues dans le fichier lui-même. Elles laissent la place à celles d'ici, mais une photo sans étoile ici ne les enlève pas.
+fn plan(photos: &[Shown], known: &HashMap<String, (u64, u8)>, sent: &mut BTreeMap<String, i8>) -> (BTreeMap<u8, Vec<u64>>, usize) {
     let (mut rate, mut kept) = (BTreeMap::<u8, Vec<u64>>::new(), 0);
     for (path, stars) in photos {
         let key = key(&written(path));
         let (Some((id, theirs)), Some(stars)) = (known.get(&key), stars) else { continue };
         if theirs != stars {
-            if *theirs != sent.get(&key).copied().unwrap_or(0) {
+            let last = sent.get(&key).copied().unwrap_or(0);
+            if *stars == 0 && last < 0 {
+                continue;
+            }
+            if *theirs != last.unsigned_abs() {
                 kept += (*stars > 0) as usize; // sans étoile ici non plus que la dernière fois, il n'y avait rien à lui donner
                 continue;
             }
             rate.entry(*stars).or_default().push(*id);
         }
-        sent.insert(key, *stars);
+        sent.insert(key, *stars as i8);
     }
     (rate, kept)
 }
@@ -126,16 +141,18 @@ fn moved(answer: &Value) -> Vec<(String, String)> {
 
 /// Ajoute à la photothèque les photos qu'elle n'a pas, met les étoiles à jour, et y choisit ce dossier pour qu'il s'affiche à
 /// l'ouverture.
-fn update(tool: &Path, library: &Path, dir: &Path, photos: &[Shown], sent: &mut BTreeMap<String, u8>) -> Option<Opened> {
+fn update(tool: &Path, library: &Path, dir: &Path, photos: &[Shown], sent: &mut BTreeMap<String, i8>) -> Option<Opened> {
     let folder = written(dir);
     // une copie virtuelle a ses propres étoiles
     let query = || ("catalog.query", json!({ "filter": { "libraryFolder": folder, "virtualCopy": false }, "limit": 1_000_000 }));
-    let mut known = listed(&run(tool, library, &[query()])?[0])?;
+    // celles qu'il a vues, même seulement parcourues dans « Local »
+    let seen = ("catalog.query", json!({ "filter": { "folder": folder, "subfolders": true, "virtualCopy": false }, "limit": 1_000_000 }));
+    let answers = run(tool, library, &[query(), seen])?;
+    let (mut known, seen) = (listed(&answers[0])?, listed(&answers[1])?);
     let new: Vec<_> = photos.iter().map(|(path, _)| written(path)).filter(|p| !known.contains_key(&key(p))).collect();
     let mut elsewhere = 0;
     if !new.is_empty() {
-        // Les étoiles se comparent après l'ajout : d'une photo déjà parcourue dans « Local », il garde les anciennes sans relire le .xmp,
-        // et rien ne la distingue avant d'une photo qu'il n'a jamais vue.
+        // Les étoiles se comparent après l'ajout : d'une photo déjà parcourue, il garde les anciennes sans relire le .xmp.
         // skip : celles que l'utilisateur a enlevées de la photothèque n'y reviennent pas.
         let answers = run(tool, library, &[("library.import", json!({ "paths": new, "onDeleted": "skip" })), query()])?;
         known = listed(&answers[1])?;
@@ -148,6 +165,12 @@ fn update(tool: &Path, library: &Path, dir: &Path, photos: &[Shown], sent: &mut 
             }
             known = listed(&answers[1])?;
             elsewhere = same.iter().filter(|p| !known.contains_key(*p)).count();
+        }
+        // d'une photo qu'il voit pour la première fois, ses étoiles viennent du fichier ; d'une photo déplacée, on ne sait pas
+        for path in new.iter().map(|p| key(p)).filter(|p| !seen.contains_key(p) && !same.contains(p)) {
+            if let (Some((_, stars @ 1..)), None) = (known.get(&path), sent.get(&path)) {
+                sent.insert(path, -(*stars as i8));
+            }
         }
     }
     let (rate, kept) = plan(photos, &known, sent);
@@ -170,29 +193,21 @@ fn arguments(dir: &Path, new: &[PathBuf]) -> Vec<String> {
     new.iter().filter_map(|p| p.parent()).map(from_here).collect::<BTreeSet<_>>().into_iter().collect()
 }
 
-/// Ouvre ces photos dans LightCraft. `dir` : le dossier de leur collection ; `data` : celui de Planche.
-pub fn open(data: &Path, dir: &Path, photos: &[Shown]) -> Result<Opened, String> {
+/// Ouvre ces photos dans LightCraft. `dir` : le dossier de leur collection ; `data` : celui de Planche ; `pictures` : Images.
+pub fn open(data: &Path, pictures: Option<PathBuf>, dir: &Path, photos: &[Shown]) -> Result<Opened, String> {
     let exe = installed().ok_or("LightCraft n'est pas installé sur ce PC.")?;
     if crate::running(EXE) {
         return Ok(Opened { running: true, ..Default::default() });
     }
-    let mut sent: BTreeMap<String, u8> = std::fs::read(data.join(SENT)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let mut sent: BTreeMap<String, i8> = std::fs::read(data.join(SENT)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     let before = sent.clone();
     let tool = exe.with_file_name("lightcraft-cli.exe");
     let mut command = Command::new(&exe);
-    let all: Vec<_> = photos.iter().map(|(path, _)| path.clone()).collect();
-    let updated = match library() {
-        Some(library) => update(&tool, &library, dir, photos, &mut sent),
-        // première ouverture : il va créer sa photothèque, y ajouter les photos et lire leurs étoiles
-        None => {
-            sent.extend(photos.iter().filter_map(|(path, stars)| Some((key(&written(path)), (*stars)?))));
-            command.current_dir(dir).args(arguments(dir, &all));
-            Some(Opened::default())
-        }
-    };
+    let updated = library(pictures).and_then(|library| update(&tool, &library, dir, photos, &mut sent));
     if updated.is_none() {
-        // il passe lui-même celles qu'il a déjà
+        // il ajoute lui-même celles qu'il n'a pas
         sent.clone_from(&before);
+        let all: Vec<_> = photos.iter().map(|(path, _)| path.clone()).collect();
         command.current_dir(dir).args(arguments(dir, &all));
     }
     command.spawn().map_err(|e| format!("LightCraft ne s'est pas ouvert. ({e})"))?;
@@ -209,7 +224,7 @@ mod tests {
 
     #[test]
     fn only_stars_that_came_from_here_are_replaced() {
-        let known: HashMap<_, _> = [("neuve", 0), ("changee", 3), ("chez-lui", 5), ("egale", 2), ("enlevee", 4), ("effacee", 0), ("sans-xmp", 4), ("a-lui", 1)]
+        let known: HashMap<_, _> = [("neuve", 0), ("changee", 3), ("chez-lui", 5), ("egale", 2), ("enlevee", 4), ("effacee", 0), ("sans-xmp", 4), ("a-lui", 1), ("du-fichier", 5), ("du-fichier-0", 5)]
             .iter()
             .enumerate()
             .map(|(id, (name, stars))| (format!(r"c:\photos\été\{name}.arw"), (id as u64, *stars)))
@@ -223,14 +238,16 @@ mod tests {
             ("effacee", Some(3)), // enlevées là-bas
             ("sans-xmp", None),
             ("a-lui", Some(0)), // notée seulement là-bas
+            ("du-fichier", Some(3)),  // 5 lues dans le JPEG
+            ("du-fichier-0", Some(0)), // pareil, jamais notée ici
             ("absente", Some(5)), // enlevée de la photothèque, ou illisible
         ]
         .map(|(name, stars)| (PathBuf::from(format!("C:/Photos/Été/{name}.ARW")), stars))
         .into();
-        let mut sent: BTreeMap<_, _> = [("changee", 3), ("chez-lui", 3), ("enlevee", 4), ("effacee", 3)].map(|(n, s)| (format!(r"c:\photos\été\{n}.arw"), s)).into();
-        assert_eq!(plan(&photos, &known, &mut sent), (BTreeMap::from([(0, vec![4]), (4, vec![0, 1])]), 2), "gardées : chez-lui et effacee");
+        let mut sent: BTreeMap<_, _> = [("changee", 3), ("chez-lui", 3), ("enlevee", 4), ("effacee", 3), ("du-fichier", -5), ("du-fichier-0", -5)].map(|(n, s)| (format!(r"c:\photos\été\{n}.arw"), s)).into();
+        assert_eq!(plan(&photos, &known, &mut sent), (BTreeMap::from([(0, vec![4]), (3, vec![8]), (4, vec![0, 1])]), 2), "gardées : chez-lui et effacee");
         let of = |name: &str| sent.get(&format!(r"c:\photos\été\{name}.arw")).copied();
-        assert_eq!(["neuve", "changee", "chez-lui", "egale", "enlevee", "absente", "a-lui"].map(of), [Some(4), Some(4), Some(3), Some(2), Some(0), None, None]);
+        assert_eq!(["neuve", "changee", "chez-lui", "egale", "enlevee", "absente", "a-lui", "du-fichier", "du-fichier-0"].map(of), [Some(4), Some(4), Some(3), Some(2), Some(0), None, None, Some(3), Some(-5)]);
     }
 
     #[test]

@@ -619,7 +619,7 @@ async function scenario() {
       await image('ouvrir-lightcraft');
       await clique({}, ouvre);
       await clique({ rated: 1 }, `${ouvre} ${tr`Étoiles mises à jour : ${'1 photo'}.`}`);
-      await clique({ kept: 1 }, `${ouvre} ${tr`D’autres étoiles ont été données dans LightCraft, et y restent : ${'1 photo'}.`}`);
+      await clique({ kept: 1 }, `${ouvre} ${tr`LightCraft a déjà d’autres étoiles, et les garde : ${'1 photo'}.`}`);
       await clique({ elsewhere: 1 }, `${ouvre} ${tr`LightCraft a déjà les mêmes photos dans un autre dossier, et ne les ajoute pas ici : ${'1 photo'}.`}`);
       await clique({ failed: true }, `${ouvre} ${tr('Les étoiles des photos qu’il a déjà n’ont pas pu être mises à jour.')}`);
       await clique({ running: true }, tr('LightCraft est déjà ouvert et ne peut rien recevoir. Fermez-le, puis cliquez de nouveau : la collection et ses étoiles s’y ouvriront.'));

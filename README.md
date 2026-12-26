@@ -273,9 +273,12 @@ celles qu'il n'a pas encore y sont ajoutées là où elles sont, sans copie. Ce 
 - Une photo enlevée de LightCraft n'y revient pas.
 - Une collection déplacée ou renommée depuis son ajout y est retrouvée à sa nouvelle place, retouches comprises. Si l'autre
   dossier existe toujours, LightCraft garde ses photos là-bas et n'ajoute pas les mêmes ici ; Passevue le dit.
-- Une photo sans RAW s'ouvre aussi, mais sans les étoiles données dans Passevue, qui ne sont que là.
+- Il reçoit les RAW, et les photos qui n'en ont pas ; pas les exports des RAW.
+- Sa grille ne montre d'origine les étoiles que sur la photo survolée ou sélectionnée : dans ses réglages, « Interface », « Grille », mettre « Notes
+  et drapeaux » sur « Toujours ».
+- Une photo sans RAW, un JPEG par exemple, y a aussi ses étoiles de Passevue : elles vont droit dans la photothèque, et le fichier ne
+  change pas. Tant qu'elle n'en a pas dans Passevue, LightCraft montre celles inscrites dans le fichier, s'il y en a.
 - Dans l'autre sens, une étoile donnée dans LightCraft n'arrive dans Passevue que s'il est réglé pour écrire les `.xmp` de lui-même.
-- À sa toute première ouverture, sans photothèque, une collection de plus de 2 000 photos environ y entre par dossiers entiers.
 - Réglé pour demander sa photothèque au démarrage, il peut en ouvrir une autre que celle qui a reçu les étoiles : la dernière ouverte.
 
 ## Étoiles et Lightroom
@@ -300,7 +303,7 @@ dans Bridge (note -1) se montre sans étoile ; annuler les étoiles qu'on lui do
   16.1). Cette lecture remplace **aussi les réglages de développement** du catalogue par ceux du fichier, sans annulation possible,
   dit Classic en anglais (sa version française dit par erreur le contraire) : une retouche jamais enregistrée en `.xmp` peut être perdue.
 - Passevue montre la marche à suivre à la toute première photo notée : celle du programme ouvert, ou les deux si elle ne sait pas
-  lequel sert. Ensuite, s'il est ouvert, elle le rappelle aux premières étoiles données depuis le dernier retour dans sa fenêtre,
+  lequel sert ; rien si aucun n'est installé. Ensuite, s'il est ouvert, elle le rappelle aux premières étoiles données depuis le dernier retour dans sa fenêtre,
   avec un bouton « Comment faire ».
 - Dans l'autre sens, une étoile donnée dans Lightroom arrive dans Passevue dès que Lightroom a écrit son `.xmp`, en trois
   secondes environ si la fenêtre est visible, même photo ouverte, ou en y revenant. Classic ne l'écrit de lui-même que si l'option « Écrire
