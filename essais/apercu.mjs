@@ -63,7 +63,7 @@ function fauxRust(D) {
     pick_folder: () => null, pick_copy: () => null, copy_progress: () => [0, 0], clip_files: ({ rels }) => rels.length,
     open_lightroom: ({ rel }) => ({ folder: rel, classic: false, running: true, elsewhere: 0 }), open_lightcraft: () => ({ running: false, rated: 3, kept: 0, elsewhere: 0, failed: 0 }),
     import_cards: () => (D.sansCarte ? [] : cartes), import_progress: () => ({ read: 0, to_read: 0, photos: 12, to_copy: 40, bytes: 3e8, all_bytes: 1e9 }),
-    import_open: () => ({ id: 1, path: 'E:\\', name: 'Carte (E:)', items: structuredClone(D.carte), unreadable: 0, unread: [] }),
+    import_open: () => ({ id: 1, path: 'E:\\', name: 'Carte (E:)', items: structuredClone(D.carte), left: {}, unread: [] }),
     import_check: ({ name }) => { if (!name) throw ''; return { path: `D:\\Photos\\${name}`, name, exists: false, free: 9e11 }; },
     import_run: ({ items }) => new Promise(r => setTimeout(() => r({ rel: D.shoots[0].rel, name: 'Essai', done: items, copied: items.length, already: 0, failures: [], renamed: [], kept: [], halted: null }), 1500)),
   };
@@ -100,7 +100,7 @@ export function donnees() {
       videos: n % 5 ? [] : [{ name: 'C0012.MP4', rel: `${rel}/C0012.MP4`, size: 812e6 }, { name: 'C0013.MP4', rel: `${rel}/clips/C0013.MP4`, size: 2.4e9 }] };
   });
   const carte = Array.from({ length: 70 }, (_, i) => ({ name: `DSC0${5200 + i}`, rel: `DCIM/100MSDCF/DSC0${5200 + i}.ARW`, size: 33e6, mtime: 1.79e9 + i, date: `2026:12:${i < 30 ? 24 : 26} 10:${z(i % 60)}:00`,
-    w: fichiers[i % fichiers.length].wh[0], h: fichiers[i % fichiers.length].wh[1], thumb: true, video: false, kinds: i % 3 ? 'RAW' : 'RAW + JPEG', known: i < 8 ? '2026-12-12 Meeting aérien' : null }));
+    w: fichiers[i % fichiers.length].wh[0], h: fichiers[i % fichiers.length].wh[1], thumb: true, video: false, kinds: i % 3 ? 'RAW' : 'RAW + JPEG', known: i < 8 ? '2026-12-12 Meeting aérien' : null, missing: [] }));
   return { shoots, carte, images };
 }
 

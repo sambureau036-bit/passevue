@@ -7,6 +7,8 @@ const imp = {
   items: [], days: [],              // photos dans l'ordre affiché ; jours : { title, from, to }
   sel: new Set(), last: -1,         // cochées, par `impKey` : elles survivent à un départ de la page et à une relecture
   cards: [], visit: 0,              // cartes branchées ; numéro de visite, pour oublier une lecture finie trop tard
+  left: {}, unread: [],             // ce que l'import ne sait pas copier, par sorte ; dossiers illisibles
+  resume: null,                     // import coupé à reprendre dès que ses photos sont là (voir askResume)
 };
 const impKey = p => `${p.rel}|${p.size}|${p.mtime}`;
 const impPicked = () => imp.items.filter(p => imp.sel.has(impKey(p)));
@@ -32,7 +34,7 @@ async function showImport() {
     return welcome('Où ranger vos photos ?',
       'Choisissez ou créez le dossier qui réunira toutes vos collections. Chacune y aura son propre dossier.', 'Choisir le dossier de photos');
   }
-  view.innerHTML = `<header class="head" id="impHead"><div class="who"><h1>${tr('Nouvelle collection')}</h1><p id="impSay" role="status"></p></div>
+  view.innerHTML = `<header class="head" id="impHead"><div class="who"><h1>${tr('Nouvelle collection')}</h1><p id="impSay" role="status"></p><p id="impLeft" role="status" hidden></p></div>
       <nav class="cats" id="impFrom" aria-label="${tr('Où sont les photos')}"></nav>
       <button class="btn line" data-imp="all" hidden></button></header>
     <main id="import" class="pane"><div class="gridWrap" id="impDays"></div></main>`;
@@ -50,7 +52,8 @@ async function showImport() {
   if (!onImport(visit)) return;
   watchCards(visit);
   // la source de la dernière fois, sinon la première carte d'appareil photo
-  await openSource(imp.path || imp.cards.find(c => c.dcim)?.path || '');
+  const away = imp.resume?.card && !imp.cards.some(c => c.path === imp.path);
+  await openSource(!away && imp.path || imp.cards.find(c => c.dcim)?.path || '');
 }
 
 // Cartes branchées ou retirées pendant que la page est ouverte.
@@ -66,7 +69,7 @@ function watchCards(visit) {
     imp.cards = cards;
     if (changed) drawSources();
     if (gone) toast('La carte n’est plus branchée. Vos photos cochées le restent : remettez-la pour continuer.', 9000);
-    if (!imp.reading && (back || (fresh && !imp.id))) openSource(back ? imp.path : fresh.path);
+    if (!imp.reading && (back || (fresh && (!imp.id || imp.resume)))) openSource(back ? imp.path : fresh.path);
     watchCards(visit);
   }, 2000);
 }
@@ -75,13 +78,13 @@ function drawSources() {
   const cards = imp.cards.some(c => c.path === imp.path) || !imp.path ? imp.cards : [{ path: imp.path, name: imp.name || imp.path }, ...imp.cards];
   $('#impFrom').innerHTML = cards.map(c =>
     `<button data-card="${esc(c.path)}" aria-pressed="${c.path === imp.path}" title="${esc(c.path)}">${esc(fromRust(c.name))}</button>`).join('') +
-    `<button data-imp="folder" title="${tr('Carte non détectée, téléphone, disque : choisir le dossier où sont les photos')}">${tr('Autre dossier…')}</button>`;
+    `<button data-imp="folder" title="${tr('Carte non détectée, disque, photos déjà copiées sur ce PC : choisir le dossier où elles sont')}">${tr('Autre dossier…')}</button>`;
 }
 
 // `path` : une carte ou le dossier déjà ouvert ; null : la boîte de Windows ; '' : rien à ouvrir
 async function openSource(path) {
   if (imp.reading) return;
-  const visit = imp.visit, before = imp.path;
+  const before = imp.path;
   if (path === '') {
     imp.id = 0;
     imp.path = '';
@@ -96,7 +99,7 @@ async function openSource(path) {
   // au-delà d'un instant, où en est la lecture ; la boîte de Windows, elle, laisse la page comme elle est
   const progress = setInterval(async () => {
     const { read, to_read } = await invoke('import_progress').catch(() => ({}));
-    if (!imp.reading || !onImport(visit) || (path === null && read === to_read)) return;
+    if (!imp.reading || !$('#import') || (path === null && read === to_read)) return;
     $('#impSay').textContent = to_read ? tr`Lecture : ${nb(read)} sur ${count(to_read, 'photo')}…` : tr('Lecture…');
   }, 250);
   let opened = null;
@@ -109,7 +112,7 @@ async function openSource(path) {
     clearInterval(progress);
     imp.reading = false;
   }
-  if (!onImport(visit)) return;
+  if (!$('#import')) return; // quittée puis rouverte pendant la lecture, la page l'attend toujours
   if (opened === null) return drawImport(); // boîte refermée : la page reste comme elle était
   if (!opened) {
     imp.path = path === null ? before : '';
@@ -117,7 +120,7 @@ async function openSource(path) {
     if (!imp.id) imp.items = [];
     return drawImport();
   }
-  Object.assign(imp, { id: opened.id, path: opened.path, name: opened.name, unreadable: opened.unreadable, unread: opened.unread, last: -1 });
+  Object.assign(imp, { id: opened.id, path: opened.path, name: opened.name, left: opened.left, unread: opened.unread, last: -1 });
   // du jour le plus récent au plus ancien ; dans un jour, dans l'ordre de prise de vue
   const time = p => +when(p), day = p => (isNaN(when(p)) ? '' : when(p).toDateString());
   opened.items.forEach((p, i) => (p.i = i)); // rang chez Rust
@@ -133,12 +136,24 @@ async function openSource(path) {
   const here = new Set(imp.items.map(impKey));
   for (const key of imp.sel) if (!here.has(key)) imp.sel.delete(key);
   drawImport();
+  if (imp.resume) resumeImport();
 }
 
+/** Ce que l'import laisse sur la carte : à lire avant de l'effacer. Vide : rien. */
+function impLeft() {
+  const kinds = Object.entries(imp.left).sort((a, b) => b[1] - a[1]), more = kinds.slice(5).reduce((n, k) => n + k[1], 0);
+  const list = kinds.slice(0, 5).map(([kind, n]) => `${nb(n)} ${kind}`).join(', ') + (more ? tr` et ${nb(more)} de plus` : '');
+  return [list && (imp.cards.some(c => c.path === imp.path)
+    ? tr`À copier vous-même avant d’effacer la carte : ${list}. Passevue n’importe pas ce genre de fichier.` : tr`Passevue n’importe pas ce genre de fichier : ${list}.`),
+    imp.unread.length && tr`Dossier illisible : ${imp.unread.join(', ')}.`].filter(Boolean).join(' ');
+}
+
+const impKnown = p => (p.known === null ? '' : p.missing.length ? tr`déjà importée, sans ${p.missing.join(', ')}` : tr('déjà importée'));
+
 const impTile = (p, i) => {
-  const known = p.known !== null ? `<i class="exp" title="${esc(tr`Même nom et même poids dans ${p.known || tr('le dossier de photos')}`)}">${tr('déjà importée')}</i>` : '';
-  const kinds = p.kinds === 'RAW' ? '' : `<i class="exp">${esc(p.kinds)}</i>`;
-  const about = `${p.name}, ${p.kinds}${known ? `, ${tr('déjà importée')}` : ''}`;
+  const known = impKnown(p) && `<i class="exp" title="${esc(tr`Même nom et même poids dans ${p.known || tr('le dossier de photos')}`)}">${esc(impKnown(p))}</i>`;
+  const kinds = p.kinds === 'RAW' || p.missing.length ? '' : `<i class="exp">${esc(p.kinds)}</i>`; // « sans JPG » le dit déjà
+  const about = [p.name, p.kinds, impKnown(p)].filter(Boolean).join(', ');
   return `<figure class="tile${known ? ' known' : ''}" data-n="${i}" tabindex="${i ? -1 : 0}" role="checkbox" aria-checked="false" aria-label="${esc(about)}">
       ${p.thumb ? `<img loading="lazy" decoding="async" src="http://img.localhost/c/${imp.id}/${p.i}" alt="" draggable="false">` : ''}
       <span class="check"></span>
@@ -152,14 +167,16 @@ function drawImport() {
   const fresh = imp.items.filter(p => p.known === null).length, days = $('#impDays');
   $('[data-imp=all]').hidden = !imp.items.length;
   const videos = imp.items.filter(p => p.video).length, photos = imp.items.length - videos;
+  const partial = imp.items.filter(p => p.missing.length), missing = [...new Set(partial.flatMap(p => p.missing))].join(', ');
   const say = [photos && count(photos, 'photo'), videos && count(videos, 'vidéo'),
-    imp.items.length > fresh && count(imp.items.length - fresh, 'déjà importée')].filter(Boolean).join(' · ');
+    imp.items.length > fresh && count(imp.items.length - fresh, 'déjà importée') + (missing && tr`, dont ${nb(partial.length)} sans ${missing}`)].filter(Boolean).join(' · ');
   $('#impSay').textContent = say || tr('Choisissez vos photos sur la carte : elles sont copiées dans un dossier au nom de la collection. La carte n’est jamais modifiée.');
   if (!imp.items.length) {
     days.innerHTML = `<p class="empty">${imp.id
       ? tr`Aucune photo lisible dans ${esc(fromRust(imp.name))}.`
+      : imp.resume?.card ? tr`Branchez ${esc(fromRust(imp.resume.card))} : l’import de « ${esc(impName(imp.resume))} » reprendra ici.`
       : imp.cards.length ? tr('Choisissez ci-dessus où sont les photos.')
-      : tr('Branchez une carte, elle s’ouvrira ici d’elle-même. Pour un téléphone ou un disque : « Autre dossier… ».')}</p>`;
+      : tr('Branchez une carte, elle s’ouvrira ici d’elle-même. Pour un disque : « Autre dossier… ». Pour un téléphone, copiez d’abord ses photos sur ce PC.')}</p>`;
   } else {
     days.innerHTML = imp.days.map((d, n) => `
       <section class="day">
@@ -167,9 +184,8 @@ function drawImport() {
         <div class="grid selecting">${imp.items.slice(d.from, d.to).map((p, i) => impTile(p, d.from + i)).join('')}</div>
       </section>`).join('');
   }
-  const notes = [imp.unreadable && tr`${count(imp.unreadable, 'photo')} dans un format que Passevue ne lit pas encore.`,
-    imp.unread?.length && tr`Dossier illisible : ${imp.unread.join(', ')}.`].filter(Boolean);
-  if (imp.id && notes.length) days.insertAdjacentHTML('beforeend', `<p class="impNote">${esc(notes.join(' '))}</p>`);
+  $('#impLeft').textContent = imp.id ? impLeft() : '';
+  $('#impLeft').hidden = !$('#impLeft').textContent;
   imp.tiles = [...days.querySelectorAll('.tile')];
   layoutImport();
   paintImport();
@@ -186,10 +202,12 @@ function paintImport() {
     if (tile.classList.toggle('sel', on) !== (tile.ariaChecked === 'true')) tile.ariaChecked = on;
   });
   const isOn = p => imp.sel.has(impKey(p));
+  // qui le lit efface la carte : seulement s'il n'y reste rien qui ne soit qu'elle
+  const whole = imp.id && !impLeft() && !imp.items.some(p => p.missing.length);
   for (const b of view.querySelectorAll('[data-day], [data-imp="all"]')) {
     const all = impGroup(b), done = all.length && all.every(isOn);
     b.disabled = !all.length;
-    b.textContent = !all.length ? tr('Tout est déjà importé') : `${tr(done ? 'Décocher' : 'Cocher')} ${tr(b.dataset.day ? 'ce jour' : 'tout')} (${nb(all.length)})`;
+    b.textContent = !all.length ? tr(whole ? 'Tout est déjà importé' : 'Rien d’autre à cocher') : `${tr(done ? 'Décocher' : 'Cocher')} ${tr(b.dataset.day ? 'ce jour' : 'tout')} (${nb(all.length)})`;
   }
   const picked = impPicked();
   $('#impbar').inert = !picked.length;
@@ -309,14 +327,16 @@ function askCollection() {
   check();
 }
 
+// Les boutons de la boîte où l'import se fait : ils changent à chaque étape.
+function impButton(text, run, primary) {
+  const b = Object.assign(document.createElement('button'), { type: 'button', className: `btn${primary ? ' primary' : ''}`, textContent: tr(text, 'import'), onclick: run });
+  $('#impRun menu').append(b);
+  return b;
+}
+
 async function runImport(name, place, add) {
   const dlg = $('#impRun'), picked = impPicked(), menu = $('menu', dlg), bar = $('progress', dlg), say = $('#impDone'), title = $('h2', dlg);
   let running = true, stopped = false;
-  const button = (text, run, primary) => {
-    const b = Object.assign(document.createElement('button'), { type: 'button', className: `btn${primary ? ' primary' : ''}`, textContent: tr(text, 'import'), onclick: run });
-    menu.append(b);
-    return b;
-  };
   const stop = () => {
     stopped = true;
     say.textContent = tr('Arrêt…');
@@ -328,7 +348,7 @@ async function runImport(name, place, add) {
   bar.removeAttribute('value');
   menu.textContent = '';
   $('#impMore').textContent = '';
-  button('Arrêter', stop);
+  impButton('Arrêter', stop);
   // Échap ne coupe pas une copie, même deux fois de suite. Rien à rendre : un `false` annulerait toutes les touches de la boîte
   dlg.oncancel = e => {
     if (running) e.preventDefault();
@@ -337,6 +357,7 @@ async function runImport(name, place, add) {
     if (running && e.key === 'Escape') e.preventDefault();
   };
   if (!dlg.open) dlg.showModal();
+  dlg.focus(); // pas sur « Arrêter » : Entrée, tapée une fois de trop après le nom, couperait l'import
   const progress = setInterval(async () => {
     if (stopped) return stop(); // cliqué avant que Rust ait commencé : son départ l'efface
     const p = await invoke('import_progress').catch(() => null);
@@ -360,7 +381,7 @@ async function runImport(name, place, add) {
   if (failed) {
     title.textContent = tr('Import impossible');
     say.textContent = failed;
-    button('Fermer', close, true).focus();
+    impButton('Fermer', close, true).focus();
     return;
   }
 
@@ -369,6 +390,7 @@ async function runImport(name, place, add) {
   for (const p of picked) if (done.has(p.i)) {
     imp.sel.delete(impKey(p));
     p.known ??= r.rel;
+    if (!r.kept.some(name => name.startsWith(p.name))) p.missing = [];
   }
   if (document.body.dataset.view === 'import') drawImport();
   const left = picked.length - r.done.length;
@@ -382,30 +404,70 @@ async function runImport(name, place, add) {
   const summary = [tr`${count(r.copied, 'photo')} copiée${r.copied > 1 ? 's' : ''} dans « ${r.name} »`,
     r.already && tr`${nb(r.already)} déjà présente${r.already > 1 ? 's' : ''}`].filter(Boolean).join(', ') + '.';
   if (!left) $('#impDlg [name=name]').value = ''; // la prochaine collection aura le sien
-  if (!left && opens && !r.renamed.length && !r.kept.length) {
+  if (!left && opens && !r.renamed.length && !r.kept.length && !impLeft()) {
     open();
     return toast(summary);
   }
 
   const list = (lead, names) => (names.length ? `${tr(lead)} ${names.slice(0, 5).join(', ')}${names.length > 5 ? tr` et ${names.length - 5} de plus` : ''}.` : '');
   title.textContent = left ? (r.halted ? fromRust(r.halted) : tr(stopped ? 'Import arrêté' : 'Import incomplet')) : tr('Import terminé');
-  say.textContent = r.done.length ? summary : tr('Rien n’a été copié, aucun dossier n’a été créé.');
-  if (!r.done.length && add) say.textContent = tr('Rien n’a été copié.');
+  say.textContent = r.done.length ? summary : r.files ? tr('Aucune photo n’a été copiée en entier.')
+    : add ? tr('Rien n’a été copié.') : tr('Rien n’a été copié, aucun dossier n’a été créé.');
   $('#impMore').innerHTML = [
     left && (left > 1 ? tr`${count(left, 'photo')} restent à copier et sont encore cochées. Reprendre ne copie rien deux fois.`
       : tr('1 photo reste à copier et est encore cochée. Reprendre ne copie rien deux fois.')),
     list('En échec :', r.failures.map(fromRust)),
     list('Une autre photo portait déjà ce nom, un numéro a été ajouté :', r.renamed),
     list('Fichiers déjà là et différents, laissés comme ils sont :', r.kept),
+    !left && impLeft(),
     !left && !opens && tr('L’accueil montre les dossiers qui contiennent des photos : celui-ci n’a que des vidéos et n’y paraît pas, mais elles sont bien copiées.'),
   ].filter(Boolean).map(t => `<p class="hint">${esc(t)}</p>`).join('');
-  button('Fermer', close);
-  if (r.done.length) button(opens ? 'Ouvrir la collection' : 'Montrer le dossier', opens ? open : () => call('reveal', { rel: r.rel }).catch(() => {}), !left);
+  impButton('Fermer', close);
+  if (r.done.length) impButton(opens ? 'Ouvrir la collection' : 'Montrer le dossier', opens ? open : () => call('reveal', { rel: r.rel }).catch(() => {}), !left);
   if (left) {
-    button('Reprendre', async () => {
+    impButton('Reprendre', async () => {
       const c = await invoke('import_check', { id: imp.id, place, name }).catch(() => null);
       runImport(name, place, c?.exists ?? add);
     }, true);
   }
   $('.primary', menu).focus();
+}
+
+// ---------- un import coupé : panne de courant, PC éteint, programme arrêté
+
+const impName = cut => cut.rel.split('/').pop();
+
+// Au lancement : la collection entamée a l'air entière, et la carte serait effacée. Échap : la question revient au prochain.
+async function askResume() {
+  const cut = await invoke('import_cut').catch(() => null), dlg = $('#impRun');
+  if (!cut || $('dialog[open]')) return;
+  const n = cut.missing.length;
+  $('h2', dlg).textContent = tr('Import coupé');
+  $('#impDone').textContent = n > 1 ? tr`L’import de « ${impName(cut)} » a été coupé : ${nb(n)} photos sur ${nb(cut.all)} n’y sont pas.`
+    : tr`L’import de « ${impName(cut)} » a été coupé : 1 photo sur ${nb(cut.all)} n’y est pas.`;
+  $('#impMore').innerHTML = `<p class="hint">${esc(cut.card ? tr`À reprendre depuis ${fromRust(cut.card)}. N’effacez pas cette carte d’ici là.` : tr`À reprendre depuis ${cut.path}.`)}</p>`;
+  $('progress', dlg).hidden = true;
+  $('menu', dlg).textContent = '';
+  impButton('Ne pas reprendre', () => {
+    invoke('import_forget').catch(() => {});
+    dlg.close();
+  });
+  const go = impButton('Reprendre', () => {
+    dlg.close();
+    Object.assign(imp, { resume: cut, path: cut.path });
+    location.hash = '#/importer';
+  }, true);
+  dlg.showModal();
+  go.focus();
+}
+
+// La source est lue : les photos qui manquent sont cochées, il ne reste qu'à confirmer le nom.
+function resumeImport() {
+  const { rel, missing } = imp.resume, keys = new Set(missing), found = imp.items.filter(p => keys.has(impKey(p))), lost = missing.length - found.length;
+  if (lost) toast(tr`${count(lost, 'photo')} de l’import coupé introuvable${lost > 1 ? 's' : ''} ici.`, 9000);
+  if (!found.length) return; // une autre carte : la bonne peut encore venir
+  $('#impDlg [name=name]').value = impName(imp.resume);
+  Object.assign(imp, { resume: null, place: rel.split('/').slice(0, -1).join('/') });
+  impSet(found, true);
+  if (!lost) askCollection();
 }

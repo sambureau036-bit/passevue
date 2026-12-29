@@ -30,28 +30,37 @@ kbd { padding: 0 5px; border: 1px solid var(--line); border-radius: 3px; color: 
 #ctx .stars span { margin-right: auto; }
 #ctx .note { padding: 4px 10px; color: var(--muted); font-size: 13px; }
 
-/* Avancement et messages : au-dessus de la barre du bas */
-#pill, #busy, #toast { position: fixed; margin: 0; background: var(--row); border-radius: var(--r); color: var(--ink); box-shadow: 0 4px 16px rgb(0 0 0 / .35); font-variant-numeric: tabular-nums; }
-#pill, #busy { z-index: 9; bottom: calc(var(--dock-h) + 12px); padding: 5px 12px; font-size: 13px; }
-#pill { right: 24px; }
+/* dans tous les `body:has()`, « > » : sans lui, le navigateur relit toutes les vignettes à chaque touche */
+/* Avancement : dans la barre du haut, pas sur une photo */
+/* sa largeur ne compte pas (`contain`) : le champ de recherche ne bouge ni quand il paraît, ni quand les nombres changent ; à l'étroit, il se coupe */
+#pill { flex: 1; align-self: center; min-width: 0; margin: 0 10px 0 0; overflow: hidden; contain: inline-size; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 940px) { #pill:not(.asked) { display: none; } } /* plus de place du tout */
+/* un travail demandé (copie, planche-contact) se lit toujours : à l'étroit, au-dessus de la barre du bas, et les messages au-dessus de lui */
+@media (max-width: 1140px) {
+  #pill.asked { position: fixed; z-index: 9; right: 24px; bottom: calc(var(--dock-h) + 12px); margin: 0; padding: 5px 12px; contain: none; background: var(--row); border-radius: var(--r); box-shadow: 0 4px 16px rgb(0 0 0 / .35); color: var(--ink); }
+  body:has(> .bar > .right > #pill.asked:not([hidden])) #toast { margin-bottom: 38px; }
+}
+/* Lecture et messages : au-dessus de la barre du bas */
+#busy, #toast { position: fixed; margin: 0; background: var(--row); border-radius: var(--r); color: var(--ink); box-shadow: 0 4px 16px rgb(0 0 0 / .35); font-variant-numeric: tabular-nums; }
+#busy { z-index: 9; bottom: calc(var(--dock-h) + 12px); padding: 5px 12px; font-size: 13px; }
 /* lecture du dossier qui dépasse 300 ms (disque lent ou réseau) */
 #busy { left: 64px; }
-body:has(#panel:not([hidden])) #busy { left: 312px; }
-body:has(#busy:not([hidden])) { cursor: progress; }
+body:has(> #panel:not([hidden])) #busy { left: 312px; }
+body:has(> #busy:not([hidden])) { cursor: progress; }
 #toast { z-index: 40; left: 0; right: 0; bottom: calc(var(--dock-h) + 14px); width: fit-content; max-width: min(680px, 100vw - 40px); margin-inline: auto; padding: 9px 16px; border: 1px solid var(--edge); cursor: default; overflow-wrap: anywhere; /* noms de fichiers sans espace */ }
 /* au milieu de la page, pas des panneaux */
-@media (min-width: 1000px) { body:has(#panel:not([hidden])) #toast { left: 296px; max-width: min(680px, 100vw - 340px); } }
+@media (min-width: 1000px) { body:has(> #panel:not([hidden])) #toast { left: 296px; max-width: min(680px, 100vw - 340px); } }
 #toast:not([hidden]) { display: flex; align-items: center; }
 #toast.stays { cursor: pointer; }
 #toast .btn { flex: none; min-height: 26px; margin: -3px -6px -3px 12px; padding: 1px 12px; }
 #toast .btn:hover { background: var(--on); color: var(--on-ink); }
-body:has(#pill:not([hidden])) #toast { bottom: calc(var(--dock-h) + 52px); }
 /* photo ouverte : pas sur la pellicule */
-body:has(#lb:not([hidden]) #film:not([hidden])) :is(#toast, #pill) { bottom: calc(var(--dock-h) + var(--film-h) + 14px); }
+body:has(> #lb:not([hidden]) > #film:not([hidden])) :is(#toast, #pill) { bottom: calc(var(--dock-h) + var(--film-h) + 14px); }
 
 /* Photo ouverte, à la place de la grille : son nom, la photo, l'aide de la première, la pellicule, le tri ; à droite, les informations */
 #lb { display: grid; grid-template: 40px minmax(0, 1fr) auto auto var(--dock-h) / minmax(0, 1fr) auto; position: relative; min-width: 0; z-index: 5; background: var(--canvas); outline: 0; }
 #lb > * { grid-column: 1; }
+#lb > :is(.lbHead, #lbDock) { grid-column: 1 / -1; } /* d'un bord à l'autre : ouvrir les informations n'y déplace rien */
 .stage { grid-row: 2; }
 #lbHelp { grid-row: 3; }
 #film { grid-row: 4; }
@@ -97,9 +106,14 @@ body:has(#lb:not([hidden]) #film:not([hidden])) :is(#toast, #pill) { bottom: cal
 #lbDock .stars button { width: 24px; font-size: 20px; }
 #lbFav[aria-pressed="true"] .ic { fill: currentColor; }
 #lbZoom { background: none; }
+/* agrandie, le bouton dit à combien (voir paintLevel) ; le mot, caché, garde la largeur : rien ne bouge quand le nombre change */
+#lbZoom span { font-weight: inherit; }
+#lbZoom [data-level] { position: relative; }
+#lbZoom [data-level] span { visibility: hidden; }
+#lbZoom [data-level]::after { content: attr(data-level); position: absolute; inset: 0; display: grid; place-items: center; font-variant-numeric: tabular-nums; }
 #lbZoom + .tool { margin-left: 4px; }
 
-#lb > #lbInfo { grid-area: 1 / 2 / -1 / auto; width: 264px; padding: 10px 16px; overflow-y: auto; background: var(--bar); border-left: 1px solid var(--canvas); user-select: text; -webkit-user-select: text; }
+#lb > #lbInfo { grid-area: 2 / 2 / 5 / auto; width: 264px; padding: 10px 16px; overflow-y: auto; background: var(--bar); border-left: 1px solid var(--canvas); user-select: text; -webkit-user-select: text; }
 #lbInfo .shot { margin: 10px 0; padding: 10px 12px; background: var(--field); border-radius: var(--r); font-variant-numeric: tabular-nums; }
 #lbInfo .shot ul { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; margin: 0; padding: 0; list-style: none; font-size: 16px; }
 #lbInfo p { margin: 6px 0 0; color: var(--muted); overflow-wrap: anywhere; }
@@ -110,14 +124,14 @@ body:has(#lb:not([hidden]) #film:not([hidden])) :is(#toast, #pill) { bottom: cal
 
 /* place comptée : les mots s'en vont, les icônes, leurs infobulles et leurs noms restent */
 #lb { container: lb / size; }
-#lbDock { container: lbdock / inline-size; } /* le panneau des informations lui prend de la place */
+#lbDock { container: lbdock / inline-size; } /* le panneau de gauche lui prend de la place */
 @container lbdock (width < 1120px) { #lbBurst span, #lbDock kbd { display: none; } }
 @container lbdock (width < 860px) { #lbDock .word span { display: none; } #lbDock .stars button { width: 20px; } #lbZoom button { padding-inline: 8px; } }
 @container lbdock (width < 620px) { #lbZoom { display: none; } .lbMarks { gap: 0; } #lbDock .stars { margin: 0; } }
 @container lbdock (width < 480px) { #lbDock .tool { min-width: 28px; padding: 0 4px; } }
 @container lb (width < 900px) { #lbSide kbd { display: none; } }
 @container lb (width < 700px) { #lb > #lbInfo { grid-area: 2 / 1 / 3 / auto; position: absolute; top: 0; right: 0; bottom: 0; z-index: 2; box-shadow: -12px 0 24px rgb(0 0 0 / .4); } #lbName em { display: none; } }
-@media (max-height: 560px) { :root { --film-h: 64px; } }
+@media (max-height: 800px) { :root { --film-h: 64px; } } /* portables : la hauteur manque, elle va à la photo */
 
 /* diaporama : la photo seule, sur du noir, d'un bord à l'autre */
 #lb.slideshow { position: fixed; inset: 0; z-index: 30; display: block; background: #000; }

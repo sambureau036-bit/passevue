@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{File, OpenOptions, TryLockError};
-use std::io::{self, BufRead, Read, Write};
+use std::io::{self, BufRead, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -202,12 +202,14 @@ pub fn join(photos: &mut BTreeMap<String, PhotoState>, twins: &[(String, String,
 }
 
 /// Des photos arrivent sous ces clés, avec ces empreintes : la marque laissée là par une autre photo, partie depuis, n'est pas
-/// pour elles.
+/// pour elles. Elle attend sa photo sous une clé à part, comme celles des autres dossiers photo (`elsewhere`) : un dossier renommé
+/// pour libérer son nom retrouve son tri à la relecture suivante.
 pub fn forget_others(photos: &mut BTreeMap<String, PhotoState>, arriving: &[(String, String)]) {
     for (key, _) in arriving {
         let theirs = |id: &String| arriving.iter().any(|(k, i)| k == key && i == id);
         if photos.get(key).is_some_and(|p| p.id.as_ref().is_some_and(|id| !theirs(id))) {
-            photos.remove(key);
+            let p = photos.remove(key).expect("entrée ci-dessus");
+            photos.insert(format!("//parti/{}/{key}", p.id.as_deref().unwrap_or_default()), p);
         }
     }
 }
@@ -695,9 +697,27 @@ pub fn copy_checked(src: &Path, stem: &str, ext: &str, dest_dir: &Path, stop: &A
     .map(drop)
 }
 
-/// Même contenu, jusqu'à `limit` octets.
-pub fn same_files(a: &Path, b: &Path, limit: u64, stop: &AtomicI32) -> io::Result<bool> {
-    same(File::open(a)?.take(limit), File::open(b)?.take(limit), stop)
+/// Même contenu.
+pub fn same_files(a: &Path, b: &Path, stop: &AtomicI32) -> io::Result<bool> {
+    same(File::open(a)?, File::open(b)?, stop)
+}
+
+const PART: u64 = 1 << 16;
+
+/// Mêmes 64 premiers Ko : un RAW y range l'heure, le boîtier et ses aperçus.
+pub fn same_start(a: &Path, b: &Path, stop: &AtomicI32) -> io::Result<bool> {
+    same(File::open(a)?.take(PART), File::open(b)?.take(PART), stop)
+}
+
+/// Mêmes 64 derniers Ko : une copie coupée par une panne garde parfois son poids entier, et finit alors par des zéros.
+pub fn same_end(a: &Path, b: &Path, stop: &AtomicI32) -> io::Result<bool> {
+    let last = |path: &Path| {
+        let mut file = File::open(path)?;
+        let size = file.metadata()?.len();
+        file.seek(SeekFrom::Start(size.saturating_sub(PART)))?;
+        io::Result::Ok(file)
+    };
+    same(last(a)?, last(b)?, stop)
 }
 
 /// Lit un fichier sur le disque même, sans la mémoire de Windows : elle rendrait ce qu'on vient d'y écrire, pas ce qui est
@@ -1048,6 +1068,20 @@ mod tests {
         let mut photos = BTreeMap::from([("un/A.ARW".to_string(), marked("a")), ("deux/A.ARW".to_string(), rejected.clone())]);
         assert!(reattach(&mut photos, &current(&[("un/A.ARW", "b"), ("deux/A.ARW", "a")]), |_| true));
         assert_eq!(photos, BTreeMap::from([("un/A.ARW".to_string(), rejected), ("deux/A.ARW".to_string(), marked("a"))]));
+    }
+
+    /// Une carte importée dans un dossier du même nom, avec les mêmes numéros : la nouvelle photo est à trier, et l'ancienne, rangée
+    /// ailleurs sans que Planche ait relu le dossier, retrouve son tri dès qu'elle reparaît.
+    #[test]
+    fn marks_of_the_photos_an_import_replaces_wait_for_them() {
+        let (old, same, new) = (("Corse/A.ARW", "a.arw|9|10"), ("Corse/B.ARW", "b.arw|9|20"), ("Corse/A.ARW", "a.arw|9|30"));
+        let mut photos = BTreeMap::from([(old.0.to_string(), marked(old.1)), (same.0.to_string(), marked(same.1))]);
+        forget_others(&mut photos, &current(&[new, same]));
+        reattach(&mut photos, &current(&[new, same]), |_| true);
+        assert_eq!((photos.get(new.0), photos.get(same.0)), (None, Some(&marked(same.1))));
+        let renamed = ("Corse 2025/A.ARW", old.1);
+        assert!(reattach(&mut photos, &current(&[new, same, renamed]), |_| true));
+        assert_eq!((photos.get(new.0), photos.get(renamed.0)), (None, Some(&marked(old.1))));
     }
 
     #[test]

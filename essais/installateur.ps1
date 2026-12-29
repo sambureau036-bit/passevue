@@ -89,8 +89,8 @@ $h = Attend 'Dossier d.installation'
 Clique $h 1
 $h = Attend 'raccourci sur le Bureau'
 $octets = [IO.File]::ReadAllBytes("$dossier\planche.exe"); $texte = [Text.Encoding]::Latin1.GetString($octets)
-# l'identifiant suit le numéro de version ; seul, « fr.planche.galerie » n'est que le dossier que scan.rs ne prend pas pour des photos
-Verifie 'le programme installé ignore l''identifiant de la vraie Passevue' ($texte -notmatch '\d\.\d\.\dfr\.planche\.galerie' -and $texte -match '\d\.\d\.\dfr\.planche\.essai-installateur')
+# l'identifiant est suivi des règles de la page ; seul, « fr.planche.galerie » n'est que le dossier que scan.rs ne prend pas pour des photos
+Verifie 'le programme installé ignore l''identifiant de la vraie Passevue' ($texte -notmatch 'fr\.planche\.galeriedefault-src' -and $texte -match 'fr\.planche\.essai-installateurdefault-src')
 Verifie 'le raccourci du Bureau est proposé' (Cochee (Case $h '*raccourci sur le Bureau'))
 Clique $h 1
 Attend-Que 'Passevue s''ouvre à la fin' { (Ouvertes).Count -eq 1 }

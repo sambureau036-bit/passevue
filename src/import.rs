@@ -5,11 +5,13 @@
 use crate::scan::{self, FileEntry, RAW_EXT};
 use crate::{raw, store, thumbs};
 use rayon::prelude::*;
-use serde::Serialize;
-use std::collections::{HashMap, HashSet};
-use std::os::windows::fs::MetadataExt;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::SeqCst};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs::File;
+use std::io::Write;
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+use std::path::{Component, Path, PathBuf, Prefix};
+use std::sync::atomic::{AtomicI32, AtomicU64, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -51,12 +53,17 @@ pub fn import_cards() -> Vec<Drive> {
         .collect()
 }
 
-fn drive(letter: char) -> Option<Drive> {
-    const REMOVABLE: u32 = 2;
-    const FIXED: u32 = 3;
-    let path = format!("{letter}:\\");
+const REMOVABLE: u32 = 2;
+const FIXED: u32 = 3;
+
+fn kind_of(letter: char) -> u32 {
     // SAFETY : chaîne terminée par zéro, vivante pendant l'appel
-    let kind = unsafe { GetDriveTypeW(store::wide(Path::new(&path)).as_ptr()) };
+    unsafe { GetDriveTypeW(store::wide(Path::new(&format!("{letter}:\\"))).as_ptr()) }
+}
+
+fn drive(letter: char) -> Option<Drive> {
+    let path = format!("{letter}:\\");
+    let kind = kind_of(letter);
     // les lecteurs réseau sont laissés de côté : un serveur éteint bloquerait la recherche
     let dcim = matches!(kind, REMOVABLE | FIXED) && Path::new(&path).join("DCIM").is_dir();
     let usable = dcim || kind == REMOVABLE && std::fs::read_dir(&path).is_ok();
@@ -74,6 +81,31 @@ fn volume_name(root: &str) -> Option<String> {
     };
     let end = name.iter().position(|&c| c == 0)?;
     (ok != 0 && end > 0).then(|| String::from_utf16_lossy(&name[..end]))
+}
+
+/// Voir `camera_place` ; un disque fixe n'est pas une carte, même avec un dossier `DCIM`.
+pub fn on_card(dir: &Path) -> bool {
+    camera_place(dir).is_some_and(|letter| kind_of(letter) == REMOVABLE && Path::new(&format!("{letter}:\\DCIM")).is_dir())
+}
+
+/// La lettre du lecteur dont `dir` est la racine, ou le dossier `DCIM` : ce que l'explorateur montre d'une carte d'appareil photo.
+fn camera_place(dir: &Path) -> Option<char> {
+    let letter = letter_of(dir)?;
+    let first = dir.components().find_map(|part| if let Component::Normal(name) = part { Some(name) } else { None });
+    first.is_none_or(|name| name.eq_ignore_ascii_case("DCIM")).then_some(letter)
+}
+
+/// La carte où se trouve aussi le dossier de photos : tout y paraîtrait « déjà importé », et elle serait effacée.
+fn shared_card(library: &Path, dir: &Path) -> Option<char> {
+    // un lecteur de cartes peut se dire fixe : il reste que le dossier de photos y tient la place de celui de l'appareil
+    let as_camera = || camera_place(library).is_some() && camera_place(dir).is_some();
+    letter_of(library).filter(|l| letter_of(dir) == Some(*l) && (kind_of(*l) == REMOVABLE || as_camera()))
+}
+
+fn letter_of(dir: &Path) -> Option<char> {
+    let Component::Prefix(drive) = dir.components().next()? else { return None };
+    let (Prefix::Disk(letter) | Prefix::VerbatimDisk(letter)) = drive.kind() else { return None };
+    Some(letter.to_ascii_uppercase() as char)
 }
 
 /// Place utilisable sur le disque de `dir`, moins une marge : un disque rempli jusqu'au bout empêcherait d'enregistrer le tri.
@@ -107,12 +139,23 @@ struct Item {
     thumb: Option<String>,
     /// Où cette photo est déjà, dans le dossier photo.
     known: Vec<String>,
+    /// Déjà là, mais sans ces fichiers-là (leurs rangs dans `files`).
+    missing: Vec<usize>,
+}
+
+impl Item {
+    /// Poids de tous ses fichiers.
+    fn size(&self) -> u64 {
+        self.files.iter().map(|f| f.size).sum()
+    }
 }
 
 struct Source {
     /// Change à chaque lecture : l'interface ne peut pas désigner une photo d'une lecture périmée.
     id: u64,
     root: PathBuf,
+    /// Le nom de la carte ; `None` pour un dossier choisi dans la boîte de Windows.
+    card: Option<String>,
     items: Vec<Item>,
     /// Le dossier photo au moment de la lecture.
     library: Vec<FileEntry>,
@@ -142,6 +185,8 @@ struct Shown {
     thumb: bool,
     /// Dossier où la photo est déjà.
     known: Option<String>,
+    /// Ses fichiers qui n'y sont pas, par sorte (`JPG`).
+    missing: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -150,8 +195,8 @@ pub struct Opened {
     path: String,
     name: String,
     items: Vec<Shown>,
-    /// Photos d'un format que Planche ne lit pas.
-    unreadable: usize,
+    /// Ce que l'import ne sait pas copier, par sorte (`HIF`, `WAV`, `CRM`) : à dire avant que la carte soit effacée.
+    left: BTreeMap<String, usize>,
     /// Dossiers de la carte qui n'ont pas pu être lus.
     unread: Vec<String>,
 }
@@ -170,14 +215,18 @@ pub fn import_open(path: Option<String>, title: String) -> Result<Option<Opened>
             None => return Ok(None),
         },
         Some(p) => {
-            // seulement ce que Planche a trouvé elle-même, ou ce qui a déjà été choisi dans la boîte de Windows
+            // seulement ce que Planche a trouvé elle-même, ou ce qui a déjà été choisi dans la boîte de Windows, même avant une coupure
             let again = SOURCE.lock().unwrap().as_ref().is_some_and(|s| s.root == Path::new(&p));
-            if !again && !import_cards().iter().any(|c| c.path == p) {
+            let cut = || Path::new(&p).is_dir() && matches!(noted(&crate::app().data), Ok(Some(n)) if n.path == p);
+            if !again && !cut() && !import_cards().iter().any(|c| c.path == p) {
                 return Err("Cette carte n'est plus branchée.".into());
             }
             PathBuf::from(p)
         }
     };
+    if let Some(letter) = shared_card(&library, &dir) {
+        return Err(format!("Votre dossier de photos est sur cette même carte ({letter}:) : y importer ne mettrait rien à l'abri. Choisissez-en un sur votre PC dans les Réglages."));
+    }
     let (source, opened) = read_source(&dir, &library)?;
     *SOURCE.lock().unwrap() = Some(Arc::new(source));
     Ok(Some(opened))
@@ -185,6 +234,25 @@ pub fn import_open(path: Option<String>, title: String) -> Result<Option<Opened>
 
 fn ext_of(name: &str) -> String {
     name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default()
+}
+
+/// Ce que les appareils et Windows écrivent pour eux-mêmes : rien de photographié ni d'enregistré.
+const SERVICE: &[&str] = &[
+    "bnp", "inp", "int", "bin", "ind", "xml", "bdm", "cpi", "mpl", "tid", "tdt", // Sony, AVCHD
+    "ctg", "dsc", "dat", "mrk", // Canon, Nikon, ordres d'impression
+    "thm", "lrv", "lrf", // vignettes et doublons allégés des caméras
+    "log", "txt", "url", "ini", "db", "",
+];
+
+/// La sorte d'un fichier à ne pas oublier sur la carte : tout, sauf les fichiers de service et les réglages.
+fn worth(rel: &str) -> Option<String> {
+    let ext = ext_of(rel);
+    (ext != "xmp" && !SERVICE.contains(&ext.as_str())).then(|| sort_of(rel))
+}
+
+/// « RAW », sinon l'extension en majuscules.
+fn sort_of(rel: &str) -> String {
+    if rank(rel) == 0 { "RAW".into() } else { ext_of(rel).to_uppercase() }
 }
 
 /// 0 RAW, 1 image, 2 vidéo, 3 autre.
@@ -284,33 +352,40 @@ fn read_source(card: &Path, library: &Path) -> Result<(Source, Opened), String> 
     TO_READ.store(0, SeqCst);
     let (files, unread) = walk(card)?;
     let library_files = scan::walk(library).0;
+    let mut there: HashMap<(String, u64), Vec<&FileEntry>> = HashMap::new();
+    for f in &library_files {
+        there.entry((first_name(file_name(&f.rel)), f.size)).or_default().push(f);
+    }
+    let twins = |f: &CardFile| there.get(&(first_name(file_name(&f.rel)), f.size)).map_or(&[][..], |v| v);
+    let go = AtomicI32::new(0);
+    let same_start = |f: &CardFile, copy: &FileEntry| store::same_start(&card.join(&f.rel), &library.join(&copy.rel), &go).unwrap_or(false);
+    let same_end = |f: &CardFile, copy: &FileEntry| store::same_end(&card.join(&f.rel), &library.join(&copy.rel), &go).unwrap_or(false);
+    // (une photo qui n'est qu'en ligne n'est pas comparée : la lire la téléchargerait)
+    let copied = |f: &CardFile| twins(f).iter().any(|copy| copy.online || same_start(f, copy) && same_end(f, copy));
 
     let mut groups: HashMap<(String, String), Vec<CardFile>> = HashMap::new();
     for f in files {
         let (dir, name) = f.rel.rsplit_once('/').unwrap_or(("", &f.rel));
         groups.entry((dir.to_string(), split(name).0.to_lowercase())).or_default().push(f);
     }
-    let mut unreadable = 0;
+    let mut left = BTreeMap::new();
     let mut items: Vec<Item> = groups
         .into_values()
         .filter_map(|mut files| {
             files.sort_by_key(|f| (rank(&f.rel), f.rel.to_lowercase()));
             let main = &files[0].rel;
             if rank(main) == 3 {
-                unreadable += files.iter().any(|f| scan::unread_ext(&f.rel).is_some()) as usize;
+                for kind in files.iter().filter_map(|f| worth(&f.rel).filter(|_| !copied(f))) {
+                    *left.entry(kind).or_insert(0) += 1;
+                }
                 return None;
             }
-            Some(Item { name: split(file_name(main)).0.to_string(), files, thumb: None, known: Vec::new() })
+            Some(Item { name: split(file_name(main)).0.to_string(), files, thumb: None, known: Vec::new(), missing: Vec::new() })
         })
         .collect();
     items.sort_by(|a, b| a.files[0].rel.cmp(&b.files[0].rel));
     TO_READ.store(items.len(), SeqCst);
 
-    // déjà importée : un fichier de même nom et de même poids, n'importe où dans le dossier photo
-    let mut there: HashMap<(String, u64), Vec<&FileEntry>> = HashMap::new();
-    for f in &library_files {
-        there.entry((first_name(file_name(&f.rel)), f.size)).or_default().push(f);
-    }
     let looks: Vec<_> = items
         .par_iter_mut()
         .map(|item| {
@@ -328,11 +403,21 @@ fn read_source(card: &Path, library: &Path) -> Result<(Source, Opened), String> 
                 (dims, date) = read;
                 item.thumb = Some(rel.clone());
             }
-            // des RAW non compressés ont tous le même poids : quand les deux heures de prise de vue se lisent, elles tranchent
-            // (pas pour une photo qui n'est qu'en ligne : la lire la téléchargerait)
-            let same_shot = |f: &&&FileEntry| date.is_none() || f.online || look(&library.join(&f.rel)).and_then(|(_, d)| d).is_none_or(|d| Some(d) == date);
-            let twins = there.get(&(first_name(file_name(&main.rel)), main.size)).map_or(&[][..], |v| v);
-            item.known = twins.iter().filter(same_shot).map(|f| f.rel.clone()).collect();
+            // déjà importée : un fichier de même nom et de même poids, n'importe où dans le dossier photo. Des RAW non compressés ont tous
+            // le même poids : quand les deux heures de prise de vue se lisent, elles tranchent, sinon le début du fichier. Et la fin,
+            // pour une copie abîmée.
+            let same_shot = |copy: &&&FileEntry| {
+                let same_date = || Some(look(&library.join(&copy.rel))?.1? == *date.as_ref()?);
+                copy.online || same_date().unwrap_or_else(|| same_start(main, copy)) && same_end(main, copy)
+            };
+            item.known = twins(main).iter().filter(same_shot).map(|f| f.rel.clone()).collect();
+            // ses autres fichiers (JPEG, HEIF, note vocale) : rangés ailleurs, ou à côté sous le même nom, même retouchés
+            let beside = |f: &CardFile| {
+                let near = |known: &String| library.join(format!("{}{}", &known[..known.len() - split(file_name(known)).1.len()], f.ext));
+                item.known.iter().any(|known| near(known).is_file())
+            };
+            let absent = |f: &CardFile| worth(&f.rel).is_some() && !beside(f) && !copied(f);
+            item.missing = (1..item.files.len()).filter(|&n| !item.known.is_empty() && absent(&item.files[n])).collect();
             READ.fetch_add(1, SeqCst);
             (dims, date)
         })
@@ -343,18 +428,16 @@ fn read_source(card: &Path, library: &Path) -> Result<(Source, Opened), String> 
         .zip(looks)
         .map(|(item, ((w, h), date))| {
             let main = &item.files[0];
-            let mut kinds: Vec<String> = Vec::new();
-            for f in &item.files {
-                let kind = if rank(&f.rel) == 0 { "RAW".to_string() } else { ext_of(&f.rel).to_uppercase() };
-                if !kinds.contains(&kind) {
-                    kinds.push(kind);
-                }
-            }
+            let sorts = |files: &mut dyn Iterator<Item = &CardFile>| {
+                let mut kinds: Vec<String> = Vec::new();
+                files.map(|f| sort_of(&f.rel)).for_each(|kind| if !kinds.contains(&kind) { kinds.push(kind) });
+                kinds
+            };
             Shown {
                 rel: main.rel.clone(),
                 name: item.name.clone(),
-                kinds: kinds.join(" + "),
-                size: item.files.iter().map(|f| f.size).sum(),
+                kinds: sorts(&mut item.files.iter()).join(" + "),
+                size: item.size(),
                 date,
                 mtime: seconds_of(main.modified),
                 w,
@@ -362,14 +445,16 @@ fn read_source(card: &Path, library: &Path) -> Result<(Source, Opened), String> 
                 video: rank(&main.rel) == 2,
                 thumb: item.thumb.is_some(),
                 known: item.known.first().map(|rel| rel.rsplit_once('/').map_or("", |(dir, _)| dir).to_string()),
+                missing: sorts(&mut item.missing.iter().map(|&n| &item.files[n])),
             }
         })
         .collect();
     let id = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
     let letter = card.to_string_lossy().chars().next().filter(|_| card.parent().is_none());
-    let name = letter.and_then(drive).map_or_else(|| scan::chosen_name(card).into_owned(), |d| d.name);
-    let opened = Opened { id, path: card.display().to_string(), name, items: shown, unreadable, unread };
-    Ok((Source { id, root: card.to_path_buf(), items, library: library_files }, opened))
+    let drive = letter.and_then(drive).map(|d| d.name);
+    let name = drive.clone().unwrap_or_else(|| scan::chosen_name(card).into_owned());
+    let opened = Opened { id, path: card.display().to_string(), name, items: shown, left, unread };
+    Ok((Source { id, root: card.to_path_buf(), card: drive, items, library: library_files }, opened))
 }
 
 /// Sony range à part une image de chaque vidéo : `CLIP/C0001.MP4` → `THMBNL/C0001T01.JPG`.
@@ -510,11 +595,12 @@ struct Plan {
 
 /// Le même fichier que sur la carte ?
 fn same_as(source: &Source, f: &CardFile, path: &Path, size: u64, modified: Option<SystemTime>) -> bool {
-    // même poids et même date (à 2 s près, la précision d'une carte) : le début suffit, un RAW y range l'heure, le
-    // boîtier et ses aperçus. Reprendre un gros import ne relit donc pas tout ce qui est arrivé et déjà vérifié.
+    // même poids et même date (à 2 s près, la précision d'une carte) : le début et la fin suffisent. Reprendre un gros import ne
+    // relit donc pas tout ce qui est arrivé et déjà vérifié.
     let dated = modified.is_some() && seconds_of(modified).abs_diff(seconds_of(f.modified)) <= 2;
-    let limit = if dated { 1 << 16 } else { u64::MAX };
-    size == f.size && store::same_files(&source.root.join(&f.rel), path, limit, &crate::STOP_COPY).unwrap_or(false)
+    let (on_card, stop) = (source.root.join(&f.rel), &crate::STOP_COPY);
+    let same = || if dated { Ok(store::same_start(&on_card, path, stop)? && store::same_end(&on_card, path, stop)?) } else { store::same_files(&on_card, path, stop) };
+    size == f.size && same().unwrap_or(false)
 }
 
 /// Décide de chaque nom avant la première copie. Une photo garde le sien, sauf si une AUTRE photo le porte déjà : elle devient
@@ -543,26 +629,31 @@ fn plan(root: &Path, source: &Source, picked: &[usize], t: &Target) -> Plan {
     let mut seen = HashSet::new();
     for &i in picked.iter().filter(|i| seen.insert(**i)) {
         let Some(item) = source.items.get(i) else { continue };
-        // déjà rangée dans un sous-dossier de la même collection (`raw`)
-        if item.known.iter().any(|k| k.rsplit_once('/').is_some_and(|(dir, _)| dir != t.rel && scan::home_of(dir, &chosen) == t.rel) && still(&item.files[0], k)) {
-            plan.already.push(i);
-            continue;
-        }
+        // déjà rangée dans un sous-dossier de la même collection (`raw`) : seuls les fichiers qui lui manquent sont à copier
+        let below = |k: &&String| k.rsplit_once('/').is_some_and(|(dir, _)| dir != t.rel && scan::home_of(dir, &chosen) == t.rel);
+        let put_away = item.known.iter().filter(below).find(|k| still(&item.files[0], k));
         let named = |stem: &str, f: &CardFile| format!("{stem}{}", f.ext).to_lowercase();
         let main = &item.files[0];
-        let stem = (1..)
-            .map(|n| if n == 1 { item.name.clone() } else { format!("{} ({n})", item.name) })
-            .find(|stem| {
-                let low = stem.to_lowercase();
-                // le fichier montré tranche ; s'il n'y est pas encore (import coupé), un autre fichier de la photo la fait reconnaître
-                let ours = |f: &CardFile| same(f, &named(stem, f));
-                !taken.contains(&low)
-                    && (!stems.contains(&low) || ours(main) || !there.contains_key(&named(stem, main)) && item.files.iter().any(ours))
-            })
-            .expect("il reste toujours un nom");
+        let stem = match put_away {
+            Some(rel) => split(file_name(rel)).0.to_string(),
+            None => (1..)
+                .map(|n| if n == 1 { item.name.clone() } else { format!("{} ({n})", item.name) })
+                .find(|stem| {
+                    let low = stem.to_lowercase();
+                    // le fichier montré tranche ; s'il n'y est pas encore (import coupé), un autre fichier de la photo la fait reconnaître
+                    let ours = |f: &CardFile| same(f, &named(stem, f));
+                    !taken.contains(&low)
+                        && (!stems.contains(&low) || ours(main) || !there.contains_key(&named(stem, main)) && item.files.iter().any(ours))
+                })
+                .expect("il reste toujours un nom"),
+        };
         taken.insert(stem.to_lowercase());
         let mut copies = Vec::new();
-        for f in &item.files {
+        // le fichier montré en dernier : tant qu'il n'est pas arrivé, une photo coupée en deux n'est pas « déjà importée »
+        for (n, f) in item.files.iter().enumerate().rev() {
+            if put_away.is_some() && !item.missing.contains(&n) {
+                continue;
+            }
             let name = named(&stem, f);
             if !there.contains_key(&name) {
                 copies.push(FileCopy { src: source.root.join(&f.rel), ext: f.ext.clone(), size: f.size });
@@ -621,6 +712,8 @@ pub struct Imported {
     /// Rangs des photos entières dans la collection : celles qui viennent d'arriver et celles qui y étaient.
     done: Vec<usize>,
     copied: usize,
+    /// Fichiers arrivés, même d'une photo restée incomplète.
+    files: usize,
     already: usize,
     /// « nom sur la carte → nom dans la collection »
     renamed: Vec<String>,
@@ -636,7 +729,7 @@ pub struct Imported {
 pub fn import_run(id: u64, items: Vec<usize>, place: String, name: String, add: bool) -> Result<Imported, String> {
     let (root, source) = (crate::root()?, source(id)?);
     let _copying = crate::start_copy()?;
-    let done = run(&root, &source, &items, &place, &name, add, free_space(&root), &|arriving| crate::forget_the_departed(&root, arriving));
+    let done = run(&crate::app().data, &root, &source, &items, &place, &name, add, free_space(&root), &|arriving| crate::forget_the_departed(&root, arriving));
     *crate::READ.lock().unwrap() = None; // la dernière lecture du dossier photo ne connaît pas ce qui vient d'arriver
     done
 }
@@ -647,7 +740,7 @@ fn volume(n: u64) -> String {
 
 /// `arriving` reçoit la clé et l'empreinte des photos qui vont arriver, avant la première copie : une relecture du dossier au
 /// milieu de l'import les verrait sinon à la place d'une ancienne photo du même nom, avec ses marques.
-fn run(root: &Path, source: &Source, picked: &[usize], place: &str, name: &str, add: bool, free: Option<u64>, arriving: &dyn Fn(&[(String, String)])) -> Result<Imported, String> {
+fn run(data: &Path, root: &Path, source: &Source, picked: &[usize], place: &str, name: &str, add: bool, free: Option<u64>, arriving: &dyn Fn(&[(String, String)])) -> Result<Imported, String> {
     for counter in [&PHOTOS, &TO_COPY] {
         counter.store(0, SeqCst);
     }
@@ -693,6 +786,10 @@ fn run(root: &Path, source: &Source, picked: &[usize], place: &str, name: &str, 
             news.push((key, scan::fingerprint(&FileEntry { rel, size: f.size, mtime: seconds_of(f.modified), online: false })));
         }
     }
+    let key = |item: &Item| format!("{}|{}|{}", item.files[0].rel, item.size(), seconds_of(item.files[0].modified));
+    let expected = |p: &Todo| (key(&source.items[p.item]), p.copies.iter().map(|c| (format!("{}{}", p.stem, c.ext), c.size)).collect());
+    let photos = plan.todo.iter().map(expected).collect();
+    let _noted = jot(data, &Note { root: root.into(), rel: t.rel.clone(), path: source.root.display().to_string(), card: source.card.clone(), photos });
     arriving(&news);
     let export = t.dir.join(format!("export {}", t.name));
     if t.exists {
@@ -711,7 +808,10 @@ fn run(root: &Path, source: &Source, picked: &[usize], place: &str, name: &str, 
             before += c.size;
             IN_FILE.store(0, SeqCst);
             BYTES.store(before, SeqCst);
-            let Err(e) = copied else { continue };
+            let Err(e) = copied else {
+                out.files += 1;
+                continue;
+            };
             whole = false;
             if crate::STOP_COPY.load(SeqCst) != 0 {
                 break 'photos;
@@ -745,6 +845,94 @@ fn run(root: &Path, source: &Source, picked: &[usize], place: &str, name: &str, 
         let _ = std::fs::remove_dir(&export).and_then(|()| std::fs::remove_dir(&t.dir));
     }
     Ok(out)
+}
+
+// ---------- un import coupé
+
+const NOTE: &str = "import.json";
+
+/// Noté à côté du tri pendant la copie, effacé à la fin. Encore là au lancement suivant : l'import a été coupé (panne de courant,
+/// programme arrêté), et la collection entamée a pourtant l'air entière.
+#[derive(Serialize, Deserialize)]
+struct Note {
+    root: PathBuf,
+    /// La collection.
+    rel: String,
+    /// D'où viennent les photos, et le nom de la carte (`Source::card`).
+    path: String,
+    card: Option<String>,
+    /// Chaque photo à copier, comme l'interface la reconnaît (`impKey`), avec ses fichiers à l'arrivée.
+    photos: Vec<(String, Vec<(String, u64)>)>,
+}
+
+/// Le fichier de l'import en cours, ouvert sans partage : une autre fenêtre ne le lit pas, elle croirait l'import coupé.
+struct Noted {
+    file: Option<File>,
+    path: PathBuf,
+}
+impl Drop for Noted {
+    fn drop(&mut self) {
+        self.file = None; // Windows n'efface pas un fichier ouvert
+        if !std::thread::panicking() {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+/// `None` : rien n'a pu être noté (disque plein, import dans une autre fenêtre). L'import se fait quand même.
+fn jot(data: &Path, note: &Note) -> Option<Noted> {
+    let path = data.join(NOTE);
+    let mut file = File::options().write(true).create(true).truncate(true).share_mode(0).open(&path).ok()?;
+    let written = serde_json::to_vec(note).map_err(std::io::Error::from).and_then(|bytes| file.write_all(&bytes).and_then(|()| file.sync_all()));
+    let noted = Noted { file: Some(file), path };
+    written.ok().map(|()| noted)
+}
+
+/// `Err` : rien de noté, ou l'import se fait dans une autre fenêtre. `Ok(None)` : illisible, la panne l'a coupé lui aussi.
+fn noted(data: &Path) -> std::io::Result<Option<Note>> {
+    std::fs::read(data.join(NOTE)).map(|bytes| serde_json::from_slice(&bytes).ok())
+}
+
+/// Ce qui manque à un import coupé.
+#[derive(Serialize)]
+pub struct Cut {
+    rel: String,
+    path: String,
+    card: Option<String>,
+    /// Photos à copier en tout, et celles qui n'y sont pas.
+    all: usize,
+    missing: Vec<String>,
+}
+
+fn cut(data: &Path, root: &Path) -> Option<Cut> {
+    let note = noted(data).ok()?;
+    if note.as_ref().is_some_and(|n| n.root != root) {
+        return None; // un autre dossier photo est ouvert : la question attendra le retour du premier
+    }
+    let cut = note.and_then(|n| {
+        let dir = root.join(&n.rel);
+        // un fichier ne prend son nom qu'une fois entier et relu (`store::copy_checked`)
+        let here = |(name, size): &(String, u64)| dir.join(name).metadata().is_ok_and(|md| md.len() == *size);
+        let missing: Vec<String> = n.photos.iter().filter(|(_, files)| !files.iter().all(here)).map(|(key, _)| key.clone()).collect();
+        store::clean_partials(&dir);
+        (dir.is_dir() && !missing.is_empty()).then_some(Cut { rel: n.rel, path: n.path, card: n.card, all: n.photos.len(), missing })
+    });
+    if cut.is_none() {
+        let _ = std::fs::remove_file(data.join(NOTE)); // tout est arrivé, ou la collection a été effacée : plus rien à reprendre
+    }
+    cut
+}
+
+/// Au lancement : l'import que rien n'a terminé.
+#[tauri::command(async)]
+pub fn import_cut() -> Option<Cut> {
+    cut(&crate::app().data, &crate::root().ok()?)
+}
+
+/// « Ne pas reprendre ».
+#[tauri::command(async)]
+pub fn import_forget() {
+    let _ = std::fs::remove_file(crate::app().data.join(NOTE));
 }
 
 #[cfg(test)]
@@ -782,7 +970,7 @@ pub mod tests {
             read_source(&self.card, &self.root).unwrap()
         }
         fn import(&self, source: &Source, picked: &[usize], place: &str, name: &str, add: bool) -> Result<Imported, String> {
-            run(&self.root, source, picked, place, name, add, None, &|_| ())
+            run(&self.base, &self.root, source, picked, place, name, add, None, &|_| ())
         }
         /// Fichiers d'une collection, triés, sans les dossiers.
         fn files(&self, rel: &str) -> Vec<String> {
@@ -849,7 +1037,7 @@ pub mod tests {
         assert_eq!(source.items[1].thumb.as_deref(), Some("DCIM/100CANON/IMG_3.JPG"), "l'aperçu du RAW ne se lit pas : son JPEG le montre");
         assert_eq!(source.items[2].files.len(), 4);
         assert_eq!(source.items[4].thumb.as_deref(), Some("PRIVATE/M4ROOT/THMBNL/C0001T01.JPG"));
-        assert_eq!(opened.unreadable, 1, "la photo HEIC est annoncée");
+        assert_eq!(opened.left, BTreeMap::from([("HEIC".to_string(), 1)]), "la photo HEIC est annoncée");
         assert!(opened.unread.is_empty());
 
         // un lien vers une photo ou vers un dossier n'est pas suivi (Windows peut refuser d'en créer un)
@@ -858,6 +1046,203 @@ pub mod tests {
         let made = std::process::Command::new("cmd").args(["/c", "mklink", "/j"]).args([d.card.join("lien"), d.base.join("dehors")]).output();
         assert!(made.unwrap().status.success());
         assert_eq!(d.read().0.items.len(), 5);
+    }
+
+    /// Une carte prise pour le dossier photo : tout y paraît « déjà importé », et elle est effacée.
+    #[test]
+    fn the_place_of_a_camera_card_is_its_root_or_its_dcim() {
+        let place = |dir: &str| camera_place(Path::new(dir));
+        for dir in [r"K:\", r"K:\DCIM", r"k:\dcim\100MSDCF", r"\\?\K:\DCIM", "K:/DCIM/"] {
+            assert_eq!(place(dir), Some('K'), "{dir}");
+        }
+        for dir in [r"K:\Photos", r"K:\Photos\DCIM", r"\\nas\carte\DCIM", "DCIM"] {
+            assert_eq!(place(dir), None, "{dir}");
+        }
+        assert!(!on_card(Path::new(r"C:\")), "un disque fixe");
+    }
+
+    /// Certains lecteurs de cartes se disent fixes : la place du dossier de photos, celle qu'un appareil donne aux siennes, le trahit.
+    #[test]
+    fn a_photo_folder_in_the_place_of_a_card_is_never_imported_from_itself() {
+        let shared = |library: &str, dir: &str| shared_card(Path::new(library), Path::new(dir));
+        assert_eq!(kind_of('C'), FIXED);
+        for (library, dir) in [(r"C:\", r"C:\"), (r"C:\DCIM", r"C:\"), (r"c:\dcim\100MSDCF", r"C:\"), (r"C:\", r"C:\DCIM")] {
+            assert_eq!(shared(library, dir), Some('C'), "{library}, lu depuis {dir}");
+        }
+        // un disque du PC où l'on a posé la copie d'une carte
+        for (library, dir) in [(r"C:\Photos", r"C:\"), (r"C:\Photos", r"C:\DCIM"), (r"C:\", r"C:\À importer"), (r"D:\", r"C:\")] {
+            assert_eq!(shared(library, dir), None, "{library}, lu depuis {dir}");
+        }
+    }
+
+    /// Ce que l'import laisse sur la carte se dit : sinon elle est effacée avec.
+    #[test]
+    fn what_stays_on_the_card_is_counted_by_kind() {
+        let d = Dirs::new("laisses");
+        for rel in [
+            "DCIM/100MSDCF/A1.ARW", "DCIM/100MSDCF/A1.WAV", // la note vocale part avec sa photo
+            "DCIM/100MSDCF/A2.HIF", "DCIM/100MSDCF/A3.HIF", "DCIM/100MSDCF/A4.WAV", "DCIM/100CANON/B1.CRM",
+            // fichiers de service des appareils
+            "AVF_INFO/AVIN0001.BNP", "AVF_INFO/AVIN0001.INP", "AVF_INFO/AVIN0001.INT", "AVF_INFO/PRV00001.BIN", "PRIVATE/SONY/SONYCARD.IND",
+            "PRIVATE/M4ROOT/MEDIAPRO.XML", "PRIVATE/M4ROOT/CLIP/C0001.MP4", "PRIVATE/M4ROOT/CLIP/C0001M01.XML", "PRIVATE/M4ROOT/STATUS.BIN",
+            "PRIVATE/AVCHD/BDMV/INDEX.BDM", "PRIVATE/AVCHD/BDMV/CLIPINF/00000.CPI", "PRIVATE/AVCHD/BDMV/PLAYLIST/00000.MPL",
+            "PRIVATE/AVCHD/AVCHDTN/THUMB.TID", "PRIVATE/AVCHD/AVCHDTN/THUMB.TDT", "CANONMSC/M0100.CTG", "NIKON001.DSC", "DCIM/100NIKON/NC_FLLST.DAT",
+            "MISC/AUTPRINT.MRK", "DCIM/100GOPRO/GX010001.THM", "DCIM/100GOPRO/GL010001.LRV", "DCIM/DJI_001/DJI_0001.LRF", "Thumbs.db", "sans_extension",
+        ] {
+            Dirs::put(&d.card, rel, b"x");
+        }
+        let left = |d: &Dirs| d.read().1.left.into_iter().collect::<Vec<_>>();
+        let of = |kinds: &[(&str, usize)]| kinds.iter().map(|(k, n)| (k.to_string(), *n)).collect::<Vec<_>>();
+        assert_eq!(left(&d), of(&[("CRM", 1), ("HIF", 2), ("WAV", 1)]));
+        // rangé à la main dans le dossier photo, un HIF n'est plus à signaler
+        Dirs::put(&d.root, "Match/A2.HIF", b"x");
+        assert_eq!(left(&d), of(&[("CRM", 1), ("HIF", 1), ("WAV", 1)]));
+    }
+
+    /// Le RAW est là, mais pas son JPEG : « déjà importée » tout court ferait croire que toute la photo y est.
+    #[test]
+    fn a_photo_already_there_says_which_of_its_files_is_not() {
+        let d = Dirs::new("incomplete");
+        let raw = |n: usize| fake_arw(&format!("2026:11:13 10:00:0{n}"), 1);
+        let jpeg = |n: usize| format!("jpeg de l'appareil {n}").into_bytes();
+        for n in 1..=5 {
+            Dirs::put(&d.card, &format!("DCIM/100MSDCF/A{n}.ARW"), &raw(n));
+            Dirs::put(&d.card, &format!("DCIM/100MSDCF/A{n}.JPG"), &jpeg(n));
+            Dirs::put(&d.card, &format!("DCIM/100MSDCF/A{n}.WAV"), b"son");
+            Dirs::put(&d.card, &format!("DCIM/100MSDCF/A{n}.xmp"), b"xmp"); // un réglage repris depuis dans Lightroom : jamais réclamé
+        }
+        for (rel, bytes) in [
+            ("Match/A1.ARW", raw(1)), ("Match/A1.JPG", jpeg(1)), ("Match/A1.WAV", b"son".to_vec()), // tout y est
+            ("Match/A2.ARW", raw(2)), // le RAW seul
+            ("Match/raw/A3 (2).ARW", raw(3)), ("Match/raw/A3 (2).WAV", b"son".to_vec()), ("Ailleurs/A3.JPG", jpeg(3)), // dispersés
+            ("Match/A4.ARW", raw(4)), ("Match/A4.JPG", b"retouche, sous le meme nom".to_vec()), ("Match/A4.WAV", b"son".to_vec()),
+        ] {
+            Dirs::put(&d.root, rel, &bytes);
+        }
+        let seen: Vec<_> = d.read().1.items.into_iter().map(|i| (i.known.is_some(), i.missing.join(" "))).collect();
+        let of = |known: bool, missing: &str| (known, missing.to_string());
+        assert_eq!(seen, [of(true, ""), of(true, "JPG WAV"), of(true, ""), of(true, ""), of(false, "")]);
+    }
+
+    /// La photo dont il manque un fichier, cochée et importée dans la collection de son RAW : lui seul arrive.
+    #[test]
+    fn a_missing_jpeg_joins_its_raw_without_a_second_raw() {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let d = Dirs::new("jpeg-oublie");
+        for (n, name) in ["A", "B", "C"].into_iter().enumerate() {
+            Dirs::put(&d.card, &format!("DCIM/100MSDCF/{name}.ARW"), &fake_arw(&format!("2026:11:13 10:00:0{n}"), 1));
+            Dirs::put(&d.card, &format!("DCIM/100MSDCF/{name}.JPG"), format!("jpeg {n}").as_bytes());
+        }
+        for (name, there) in [("A", "raw/A (2)"), ("B", "B"), ("C", "raw/C")] {
+            fs::create_dir_all(d.root.join("Mariage/raw")).unwrap();
+            fs::copy(d.card.join(format!("DCIM/100MSDCF/{name}.ARW")), d.root.join(format!("Mariage/{there}.ARW"))).unwrap();
+        }
+        Dirs::put(&d.root, "Mariage/C.JPG", b"une autre photo, plus lourde"); // le nom est pris : elle reste, et c'est dit
+        let (source, _) = d.read();
+        let done = d.import(&source, &all(&source), "", "Mariage", true).unwrap();
+        assert_eq!(d.files("Mariage"), ["A (2).JPG", "B.ARW", "B.JPG", "C.JPG"]);
+        assert_eq!(d.files("Mariage/raw"), ["A (2).ARW", "C.ARW"]);
+        assert_eq!((done.copied, done.already, done.kept), (2, 1, vec!["C.JPG".to_string()]));
+    }
+
+    /// Arrêté ou coupé entre les fichiers d'une photo : c'est son RAW qui la fait dire « déjà importée », il arrive en dernier.
+    #[test]
+    fn the_raw_of_a_photo_arrives_last() {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let d = Dirs::new("dernier");
+        for ext in ["ARW", "JPG", "WAV", "xmp"] {
+            Dirs::put(&d.card, &format!("DCIM/100MSDCF/A.{ext}"), &fake_arw("2026:11:13 10:00:00", 1));
+        }
+        let (source, _) = d.read();
+        let t = target(&d.root, &source.library, "", "x").unwrap();
+        let copies: Vec<_> = plan(&d.root, &source, &[0], &t).todo[0].copies.iter().map(|c| c.ext.clone()).collect();
+        assert_eq!((copies.len(), copies[3].as_str()), (4, ".ARW"));
+    }
+
+    /// Panne de courant, programme arrêté net : la collection entamée a l'air entière, et la carte serait effacée. L'import coupé se
+    /// dit donc au lancement suivant, avec ce qui manque.
+    #[test]
+    fn an_import_cut_short_is_told_at_the_next_launch() {
+        use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let d = Dirs::new("coupe");
+        for name in ["A.ARW", "B.ARW", "B.JPG", "C.ARW"] {
+            Dirs::put(&d.card, &format!("DCIM/100MSDCF/{name}"), name.as_bytes());
+        }
+        let (source, opened) = d.read();
+        let next_launch = || cut(&d.base, &d.root);
+        d.import(&source, &[0], "", "Match", false).unwrap();
+        assert!(next_launch().is_none(), "un import fini ne laisse rien");
+
+        let die = |_: &[(String, String)]| {
+            assert!(next_launch().is_none(), "ouverte pendant l'import, une autre fenêtre ne le croit pas coupé");
+            resume_unwind(Box::new("coupé"))
+        };
+        let interrupted = || catch_unwind(AssertUnwindSafe(|| run(&d.base, &d.root, &source, &[0, 1, 2], "", "Match", true, None, &die)));
+        assert!(interrupted().is_err());
+        Dirs::put(&d.root, "Match/B.ARW", b"B.ARW"); // arrivé avant la coupure, pas son JPEG
+        Dirs::put(&d.root, "Match/planche-1-0.copie-en-cours", b"la moitie d'un RAW");
+        let left = next_launch().expect("deux photos manquent");
+        let key = |i: &Shown| format!("{}|{}|{}", i.rel, i.size, i.mtime);
+        assert_eq!((left.rel.as_str(), left.all, left.missing), ("Match", 2, vec![key(&opened.items[1]), key(&opened.items[2])]));
+        assert_eq!((left.path, left.card), (opened.path, None), "un dossier, pas une carte");
+        assert_eq!(d.files("Match"), ["A.ARW", "B.ARW"], "le fichier coupé ne reste pas dans la collection");
+
+        assert!(cut(&d.base, &d.card).is_none(), "un autre dossier photo est ouvert");
+        assert!(next_launch().is_some(), "revenu au premier, la question se repose tant qu'elle n'a pas de réponse");
+        d.import(&source, &[1, 2], "", "Match", true).unwrap();
+        assert!(next_launch().is_none(), "repris et terminé");
+
+        // plus rien à reprendre : tout est arrivé, la collection a été effacée, ou le journal est illisible
+        fs::remove_file(d.root.join("Match/C.ARW")).unwrap();
+        assert!(interrupted().is_err());
+        Dirs::put(&d.root, "Match/C.ARW", b"C.ARW");
+        assert!(next_launch().is_none());
+        fs::remove_file(d.root.join("Match/C.ARW")).unwrap();
+        assert!(next_launch().is_none(), "la réponse est retenue");
+        assert!(interrupted().is_err());
+        fs::remove_dir_all(d.root.join("Match")).unwrap();
+        assert!(next_launch().is_none());
+        fs::write(d.base.join("import.json"), "{").unwrap();
+        assert!(next_launch().is_none());
+        assert!(!d.base.join("import.json").exists());
+    }
+
+    /// Une copie faite ailleurs et coupée par une panne garde parfois son poids entier, avec des zéros à la place du reste.
+    #[test]
+    fn a_damaged_copy_of_the_right_weight_is_not_taken_for_the_photo() {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let d = Dirs::new("abimee");
+        let long = |head: Vec<u8>| [head, (0..300_000u32).map(|n| (n % 251) as u8 + 1).collect()].concat();
+        let zeroed = |mut bytes: Vec<u8>, from: usize, to: usize| {
+            bytes[from..to].fill(0);
+            bytes
+        };
+        let raw = long(fake_arw("2026:11:13 10:00:00", 1));
+        let clip = long(b"video, sans heure de prise de vue".to_vec());
+        let (end, half) = (raw.len(), raw.len() / 2);
+        for (name, bytes, copy) in [
+            ("BON.ARW", &raw, raw.clone()),
+            ("FIN.ARW", &raw, zeroed(raw.clone(), half, end)),
+            ("DEBUT.ARW", &raw, zeroed(raw.clone(), 0, half)),
+            ("CLIP_BON.MP4", &clip, clip.clone()),
+            ("CLIP_DEBUT.MP4", &clip, zeroed(clip.clone(), 0, half)),
+            ("CLIP_FIN.MP4", &clip, zeroed(clip.clone(), half, clip.len())),
+        ] {
+            Dirs::put(&d.card, &format!("DCIM/100MSDCF/{name}"), bytes);
+            Dirs::put(&d.root, &format!("Match/{name}"), &copy);
+            // même date que sur la carte : le cas où la copie n'est relue qu'à moitié
+            let date = fs::metadata(d.card.join(format!("DCIM/100MSDCF/{name}"))).unwrap().modified().unwrap();
+            fs::File::options().write(true).open(d.root.join(format!("Match/{name}"))).unwrap().set_modified(date).unwrap();
+        }
+        let (source, opened) = d.read();
+        let known: Vec<_> = opened.items.iter().filter(|i| i.known.is_some()).map(|i| i.rel.rsplit('/').next().unwrap()).collect();
+        assert_eq!(known, ["BON.ARW", "CLIP_BON.MP4"]);
+        // importées au même endroit : une copie entière arrive à côté de l'abîmée, qui reste
+        let done = d.import(&source, &all(&source), "", "Match", true).unwrap();
+        assert_eq!((done.copied, done.already), (4, 2));
+        assert_eq!(fs::read(d.root.join("Match/FIN (2).ARW")).unwrap(), raw);
+        assert_eq!(fs::read(d.root.join("Match/CLIP_DEBUT (2).MP4")).unwrap(), clip);
     }
 
     #[test]
@@ -1071,7 +1456,7 @@ pub mod tests {
         let (source, _) = d.read();
         let none = || fs::read_dir(&d.root).unwrap().count() == 0;
         // place insuffisante
-        let e = run(&d.root, &source, &[0], "", "x", false, Some(100), &|_| ()).unwrap_err();
+        let e = run(&d.base, &d.root, &source, &[0], "", "x", false, Some(100), &|_| ()).unwrap_err();
         assert!(e.starts_with("Pas assez de place"), "{e}");
         assert!(none());
         // la photo a disparu de la carte
@@ -1083,6 +1468,20 @@ pub mod tests {
         fs::remove_dir_all(&d.card).unwrap();
         assert!(d.import(&source, &[0], "", "x", false).is_err());
         assert!(none());
+    }
+
+    /// Le RAW ne se lit plus, son JPEG est arrivé : « rien n'a été copié, aucun dossier n'a été créé » serait faux.
+    #[test]
+    fn a_photo_copied_by_half_is_not_nothing() {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let d = Dirs::new("moitie");
+        Dirs::put(&d.card, "DCIM/100MSDCF/A.ARW", &fake_arw("2026:11:13 10:00:00", 1));
+        Dirs::put(&d.card, "DCIM/100MSDCF/A.JPG", b"jpeg");
+        let (source, _) = d.read();
+        fs::remove_file(d.card.join("DCIM/100MSDCF/A.ARW")).unwrap();
+        let done = d.import(&source, &[0], "", "x", false).unwrap();
+        assert_eq!((done.done.len(), done.copied, done.failures.len(), done.files), (0, 0, 1, 1));
+        assert_eq!(d.files("x"), ["A.JPG"]);
     }
 
     /// « Déjà importée » date de la lecture de la carte : au moment de copier, seul ce qui est sur le disque compte.

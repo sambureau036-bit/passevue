@@ -28,7 +28,7 @@ Si WebView2 manque ou date trop (avant la version 125) au lancement, Passevue le
 ## Utiliser
 
 Au premier lancement, choisir le dossier de photos (celui d'une seule collection convient aussi), ou commencer par une carte SD.
-Les miniatures se préparent en tâche de fond, avec le temps restant en bas à gauche ; on peut naviguer et trier tout de suite. La
+Les miniatures se préparent en tâche de fond, avec le temps restant dans la barre du haut (sauf dans une fenêtre de moins de 940 points de large) ; on peut naviguer et trier tout de suite. La
 page ouverte passe d'abord : la préparation s'arrête le temps de fabriquer les images qu'elle demande.
 
 La fenêtre suit les codes de Lightroom : des barres et des panneaux gris autour des photos, sombres d'origine (« Réglages » : Sombre,
@@ -38,7 +38,7 @@ pose par-dessus la page. La barre du bas porte les deux grilles (à proportions 
 photo), « Trier par », le nombre de photos, les gestes sur la sélection et la taille des miniatures.
 
 Photo ouverte, elle prend la place de la grille ; dessous, la pellicule (que son bouton cache), puis les mêmes boutons au même endroit :
-`‹` les cinq étoiles, Favori, la rafale, Rejeter, Garder `›`, « Entière » ou « Agrandir », et les informations. En haut à droite,
+`‹` les cinq étoiles, Favori, la rafale, Rejeter, Garder `›`, « Entière » ou « Agrandir » (photo agrandie, le niveau s'y lit : « 100 % »), et les informations. En haut à droite,
 « Voir l'export » ou « Voir le RAW », « Plus » et « Fermer ». Tant qu'aucune photo n'a jamais été triée, une phrase sous la photo dit quoi faire ; elle s'en va après la première.
 
 « Plus », au bout de chaque barre (collection, favoris, sélection, photo ouverte), réunit ce qui sert moins souvent, avec la touche de
@@ -80,7 +80,8 @@ servent quand il y a des deux. `R` garde le zoom : si l'export est recadré, les
 
 Rafales, dans l'onglet RAW : au moins trois photos prises à une seconde d'écart au plus (heure lue dans le RAW). Dans la grille,
 un trait sous chacune et leur nombre sur la première ; photo ouverte, « rafale, photo 3 sur 8 ». `G` garde la photo
-affichée et rejette les autres photos de la rafale qui ne sont ni triées ni en favori, puis passe à la rafale suivante. Il ne touche
+affichée et rejette les autres photos de la rafale, sauf celles déjà triées, notées, retouchées ou en favori, puis passe à la rafale
+suivante ; le message dit combien d'entre elles restent à trier. Il ne touche
 que les photos affichées par les filtres en cours. La toute première fois, il dit ce qu'il va faire et attend un second appui. Dans « Gardées », pour une seconde passe, il rejette aussi les autres gardées.
 
 `Ctrl`+`Z` annule le dernier geste en entier (une marque, un `G`, 500 photos rejetées d'un coup), puis celui d'avant, jusqu'à
@@ -102,7 +103,7 @@ d'autres logiciels, ne marquent rien : un message rappelle les touches de Passev
 |---|---|
 | Choisir une photo (cadre) | `→` `←` `↓` `↑` |
 | L'ouvrir | `Entrée` ou `Espace` |
-| Aucune photo choisie : ouvrir la première à trier | `Entrée` |
+| Aucune photo choisie : ouvrir la première à trier (dans « Gardées » ou « Rejetées » : la première) | `Entrée` |
 | Au moins deux photos sélectionnées : ouvrir celles-ci seulement | `Entrée` |
 | Favori, Garder, Rejeter, Enlever la marque | `F` `P` `X` `U` |
 | Étoiles, les enlever | `1` à `5`, `0` |
@@ -118,7 +119,8 @@ l'autre au même zoom, et `↑` `↓`, `G` et le diaporama s'en tiennent à elle
 avant. `Espace` ouvre la photo encadrée parmi toutes les autres.
 
 Partout : `Ctrl`+`+`, `Ctrl`+`−` et `Ctrl`+molette agrandissent ou réduisent toute la page, `Ctrl`+`0` revient à la taille normale. Cet
-agrandissement n'est pas retenu à la fermeture. `F6` va de la barre du haut aux panneaux, à la page et à la barre du bas. `F5` relit le dossier de photos sans rien perdre de la page.
+agrandissement n'est pas retenu à la fermeture. `F6` va de la barre du haut aux panneaux, à la page et à la barre du bas. `F5` relit le dossier de photos sans rien perdre de la page,
+même photo ouverte ; si rien n'a changé, Passevue le dit.
 
 Lecteurs d'écran : chaque photo de la grille dit son nom et son état (« A7V09349, gardée, favori ») ; photo ouverte, chaque
 changement et chaque message sont annoncés. Vérifié par ce que Windows reçoit (UI Automation), **pas en écoutant** le Narrateur ou NVDA. Les
@@ -129,9 +131,19 @@ retenue à part pour les RAW, pour les autres photos et pour l'accueil.
 Une collection s'ouvre sur l'onglet choisi la dernière fois (« Photos » ou « RAW »), s'il a des photos.
 
 « Nouvelle collection », sur l'accueil et en haut de la bande d'outils : importer des photos d'une carte SD. La carte branchée s'ouvre d'elle-même (lecteur
-amovible, ou disque avec un dossier `DCIM`) ; « Autre dossier… » sert pour le reste. Les photos sont rangées par jour ; on les coche
-une par une (`Maj`+clic pour une plage, `Espace` au clavier), par jour, ou toutes (`Ctrl`+`A`). « Déjà importée » : même nom et même
-poids quelque part dans le dossier de photos ; « Cocher tout » les laisse de côté. `Échap` revient à l'accueil sans perdre les coches.
+amovible, ou disque avec un dossier `DCIM`) ; « Autre dossier… » sert pour un disque. Les photos d'un téléphone sont à copier d'abord sur le PC :
+Windows ne le présente pas comme un disque. Les photos sont rangées par jour ; on les coche
+une par une (`Maj`+clic pour une plage, `Espace` au clavier), par jour, ou toutes (`Ctrl`+`A`). `Échap` revient à l'accueil sans perdre les coches.
+
+- « Déjà importée » : même nom, même poids, même heure de prise de vue (sinon même début) et même fin de fichier quelque part dans le dossier
+  de photos ; le milieu n'est pas comparé, et une copie qui n'est qu'en ligne est crue sans être lue. « Cocher tout » laisse ces photos de côté. « déjà importée, sans JPG » :
+  son RAW y est, pas son JPEG ; importée dans la collection de son RAW, elle n'y apporte que ce qui manque.
+- Ce que Passevue ne copie pas (HEIF, vidéo RAW, note vocale sans sa photo…) est compté en haut de la page et à la fin de l'import : « À copier
+  vous-même avant d'effacer la carte : 3 HIF, 1 WAV. » À côté d'une photo de même nom, un tel fichier part avec elle. « Tout est déjà
+  importé » ne paraît que s'il ne reste rien.
+- Une carte n'est pas acceptée comme dossier de photos : ses photos y paraîtraient déjà importées. Un lecteur de cartes que Windows annonce
+  comme un disque fixe n'est reconnu qu'à l'import, qui refuse alors d'y prendre des photos ; un dossier à part, créé sur cette carte pour les
+  ranger, n'est pas reconnu.
 
 - Les fichiers vont dans `<dossier de photos>\<nom>`, ou dans un dossier qui range déjà des collections, avec un sous-dossier vide
   `export <nom>`. Une photo emporte ses fichiers de même nom (RAW, JPEG, `.xmp`). Les noms et les dates ne changent pas.
@@ -140,8 +152,10 @@ poids quelque part dans le dossier de photos ; « Cocher tout » les laisse de c
 - Chaque copie est relue sur le disque et comparée à l'original avant de prendre son vrai nom. La carte n'est jamais modifiée.
 - Arrêt, carte retirée, disque plein : ce qui est arrivé reste, le reste demeure coché ; recommencer ne copie rien deux fois. Une
   autre carte mise à la place de la première est refusée, même avec les mêmes noms de fichiers.
-- Un RAW dont l'aperçu ne se lit pas s'importe comme les autres. Les photos d'un format que Passevue ne connaît pas (HEIC…) sont
-  comptées et annoncées, pas importées, sauf à côté d'une photo de même nom.
+- Import coupé net (panne de courant, PC éteint) : Passevue le dit au lancement suivant, avec le nombre de photos qui manquent, et
+  « Reprendre » les coche. `Échap` repose la question au lancement d'après, sauf si un autre import a eu lieu entre-temps. Pendant une copie, le PC ne se met pas en veille de lui-même ;
+  fermer un portable l'y met toujours, et sur batterie un portable récent finit par s'endormir quand même.
+- Un RAW dont l'aperçu ne se lit pas s'importe comme les autres.
 
 Où en est le tri : chaque filtre porte le nombre de photos de l'onglet qu'il montre (« Gardées 30 », « À trier 492 »),
 et la carte de l'accueil dit « 534 RAW · 33 photos · 12 gardées » (photos gardées dans les deux onglets).
@@ -152,6 +166,8 @@ les étoiles ; à droite, un cœur pour un favori. Photo ouverte, l'état s'écr
 boutons, clairs quand ils sont en service.
 
 Dans la grille : coche au survol ou `Ctrl`+clic pour sélectionner, `Maj`+clic pour une plage (plus près, elle raccourcit), `Ctrl`+`A` pour tout prendre.
+Une photo triée que son filtre ne retient plus (gardée dans « À trier », rejetée dans « Gardées ») reste en place jusqu'au prochain affichage
+de la grille ; `Ctrl`+`A`, « Copier ces N photos… » et la planche-contact ne la prennent plus.
 Le cœur au survol met une photo en favori sans l'ouvrir. `F` `P` `X` `U` marquent aussi depuis la grille : la sélection
 s'il y en a une, sinon la dernière photo désignée : sous la souris dès qu'elle bouge (ou sa molette), encadrée après `Échap`
 depuis une photo ouverte ou un déplacement au clavier. La barre de sélection a les mêmes gestes (un second clic les défait).
@@ -177,7 +193,7 @@ Le dernier choix est proposé d'office : `Entrée` suffit.
 Ces `.xmp` suivent la documentation d'Adobe et se relisent dans Passevue ; ils n'ont **pas été vérifiés dans Lightroom**. Importer
 depuis ce dossier de copies, pas depuis une carte. Pour un `dng`, Lightroom peut préférer les notes rangées dans le fichier lui-même.
 
-Pendant la copie, l'avancement s'affiche en bas à gauche ; en cas d'échec, le message reste (clic pour le fermer) et nomme les fichiers.
+Pendant la copie, l'avancement s'affiche dans la barre du haut (au-dessus de celle du bas dans une fenêtre de moins de 1 140 points de large) ; en cas d'échec, le message reste (clic pour le fermer) et nomme les fichiers.
 Une copie vers le dossier de photos ou l'un de ses sous-dossiers est refusée, même par un chemin réseau.
 Un partage ouvert directement sur un sous-dossier du dossier de photos n'est pas reconnu.
 
@@ -188,9 +204,12 @@ Fermer la fenêtre pendant une copie demande : attendre la fin, ou arrêter et f
 
 Faire choisir quelqu'un loin de l'écran : « Planche-contact… » (dans « Plus », ou `Ctrl`+`P`) met les photos affichées (onglet et
 filtres, ou la sélection) cinq par rangée, entières, avec leur numéro ; dans la boîte d'impression, « Enregistrer au format PDF ».
-Au retour, taper ou coller les numéros choisis dans le champ du haut (« 9349 9351 », `A7V09349, A7V09351`, `#9349/9351` ou `A7V09349.ARW`) : la grille ne
+Au retour, taper ou coller les numéros choisis dans le champ du haut (« 9349 9351 », « n°9349, 51 et 53 », « 9349-9355 »,
+« 9349 à 9355 », `A7V09349, A7V09351`, `#9349/9351` ou `A7V09349.ARW`) : la grille ne
 garde que ces photos, prêtes pour `Ctrl`+`A` puis `F` ou `P`, même avec le curseur encore dans
 le champ. `Entrée` garde les numéros et rend les touches au tri.
+Un message entier peut se coller : ses dates, ses heures et ses numéros de téléphone ne comptent pas. Les numéros introuvables sont nommés
+au-dessus des photos ; pour une photo cachée par un filtre ou rangée dans l'autre onglet, « Montrer » y mène.
 
 Page Favoris : les collections de la plus récente à la plus ancienne, chacune avec sa ligne dans le panneau « Filtres ». Un RAW mis en favori pendant le tri se montre par son export dès qu'il en a un (`R` montre le RAW). Photo ouverte,
 le nom de la collection y mène. Un favori retiré disparaît de la page quand la photo se ferme.
@@ -199,7 +218,8 @@ Retrouver une collection, sur l'accueil : taper directement, sans cliquer dans l
 titre, la catégorie, la date (« hand nov », « 13/11/2026 », « 2025 ») ou le chemin du dossier ; les accents ne comptent pas,
 « oe » trouve « œ » et les deux formes d'apostrophe se valent.
 `Entrée` ouvre la première trouvée, `Échap` efface. Quand les collections couvrent plusieurs années, un intertitre les sépare.
-`Ctrl`+`F` met le curseur dans le champ, sur toutes les pages.
+`Ctrl`+`F` met le curseur dans le champ, sur toutes les pages. Photo ouverte aussi : taper un numéro la ferme et montre la grille ;
+`Échap` ou `Entrée`, sans rien taper, ramène à la photo.
 
 Retrouver une sélection dans Lightroom Classic : « Copier les noms », dans le « Plus » de la barre de sélection, met dans le presse-papiers
 les noms des RAW (`A7V09349, A7V09351, …`). Dans Lightroom, Bibliothèque, choisir le dossier ou « Toutes les photos »,
@@ -264,7 +284,8 @@ n'apparaît que si Lightroom ou Lightroom Classic est installé. Si les deux le 
 - Lightroom n'ouvre qu'un dossier, sans ses sous-dossiers : celui qui contient le plus de RAW ou, sans RAW, le plus de photos. Passevue
   dit combien de photos sont dans d'autres dossiers.
 - Déjà ouvert, Lightroom garde les anciennes étoiles d'un dossier qu'il a déjà affiché, même ouvert par ce bouton : si elles ont changé
-  dans Passevue depuis, elle rappelle d'actualiser le dossier. Fermé puis relancé par le bouton, il montre les nouvelles.
+  dans Passevue depuis, elle rappelle d'actualiser le dossier. Ce rappel revient à chaque clic sur le bouton, même après une relance de
+  Passevue, tant que l'on n'a pas cliqué dessus. Fermé puis relancé par le bouton, Lightroom montre les nouvelles.
 - Fermé au départ, Lightroom s'est ouvert une fois sur onze sans le dossier : cliquer de nouveau. Un clic pendant qu'il se ferme n'ouvre rien.
 - Lightroom Classic reçoit le même dossier, mais ce qu'il en fait **n'a pas été essayé**.
 
@@ -330,7 +351,7 @@ par nombre d'étoiles minimal et par photos retouchées ; il est éteint tant qu
 Les drapeaux et les couleurs de Lightroom ne sont pas lus. 
 Passevue peut rester ouverte pendant un export Lightroom : en revenant dans sa fenêtre, elle relit le dossier et, s'il a
 changé (photos ajoutées, retirées, renommées ou ré-exportées), réaffiche la page en gardant l'onglet, les filtres et le défilement. Elle ne le fait
-pas pendant qu'une photo est ouverte ou qu'une sélection est en cours : changer de page suffit alors. Une marque posée sur
+pas pendant qu'une photo est ouverte ou qu'une sélection est en cours : `F5` ou un changement de page suffit alors. Une marque posée sur
 une photo qui n'est plus à sa place (renommée, déplacée, supprimée) est refusée avec un message, et la page se met à jour.
 
 ## Où sont les données
@@ -338,12 +359,12 @@ une photo qui n'est plus à sa place (renommée, déplacée, supprimée) est ref
 `%LOCALAPPDATA%\fr.planche.galerie\` : `state.json` (dossier choisi, favoris, tri, titres) et `cache\` (miniatures).
 `window-state.json` retient l'écran, la taille et l'agrandissement de la fenêtre (elle s'ouvre agrandie au premier lancement,
 ou si elle dépassait de l'écran) ; le supprimer est sans risque. Le module qui l'écrit crée aussi un dossier vide
-`%APPDATA%\fr.planche.galerie\`.
+`%APPDATA%\fr.planche.galerie\`. `import.json` n'existe que pendant un import ; resté là, il dit au lancement suivant ce qui manque.
 Supprimer `cache\` est sans risque, il se reconstruit ; « Réglages » en donne le poids et le vide. Il se remplit de nouveau à l'affichage,
 puis en entier au lancement suivant. À la fin de la préparation de fond, Passevue y retire les images
 des photos ré-exportées, renommées ou supprimées ; changer de dossier de photos retire donc aussi celles de l'ancien. Favoris et tri sont rangés par chemin relatif, avec l'empreinte
 du fichier (nom, poids, date) : un dossier renommé ou déplacé dans l'explorateur les retrouve à la relecture suivante, même
-si un autre dossier a pris son ancien nom. Des RAW renumérotés dans leur dossier (`Mariage-001`, `-002`…) gardent chacun
+si un autre dossier a pris son ancien nom, et même si une carte y a été importée entre-temps. Des RAW renumérotés dans leur dossier (`Mariage-001`, `-002`…) gardent chacun
 la leur. Un export refait garde sa marque, même si l'ancienne version est rangée ailleurs. Ils ne suivent pas une copie qui change la date des fichiers, ni un dossier dont une copie identique reste dans la
 photothèque. Une photo importée ne reçoit pas les marques d'une ancienne du même nom. Limite : copiée par l'explorateur dans
 le même dossier, une carte resservie avec les mêmes numéros montre les marques des anciennes photos, si elles ne sont plus nulle part.

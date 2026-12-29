@@ -2,6 +2,7 @@
 body[data-view="import"] .bar .search { visibility: hidden; }
 #impHead .who { flex: 1 1 300px; }
 #impHead p { font-variant-numeric: tabular-nums; white-space: normal; }
+#impHead #impLeft { color: var(--ink); font-weight: 600; }
 #impFrom { flex: 0 1 auto; max-width: 60%; }
 .day + .day { margin-top: 24px; }
 .day header { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
@@ -9,11 +10,17 @@ body[data-view="import"] .bar .search { visibility: hidden; }
 #import .tile { cursor: pointer; }
 #import .tile figcaption { top: auto; bottom: 6px; left: 6px; max-width: calc(100% - 12px); opacity: 1; }
 #import .tile .corner .exp { opacity: 1; }
+/* vignette étroite : « déjà importée » et « RAW + JPEG » l'un sous l'autre, à droite de la case ; pas de « ↗ », le signe des photos exportées */
+@container (width < 200px) {
+  #import .marks .corner { left: 32px; flex-direction: column; align-items: flex-end; }
+  #import .marks .exp { font-size: 12px; line-height: 16px; text-align: right; white-space: normal; }
+  #import .marks .exp::after { content: none; }
+}
 #import .tile.known:not(.sel) img { opacity: .4; }
 #import .check { pointer-events: none; }
-.impNote { margin: 24px 0 0; color: var(--muted); }
 
 :is(#impDlg, #impRun) { width: min(500px, 90vw); }
+#impRun:focus { outline: 0; } /* il a le focus pendant la copie : rien à y activer */
 #impWhere { min-height: 3em; overflow-wrap: anywhere; }
 #impWhere.warn { color: var(--ink); font-weight: 600; }
 #impRun > p { margin: 0 0 16px; font-variant-numeric: tabular-nums; }

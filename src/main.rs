@@ -979,6 +979,9 @@ fn set_root(dir: String) -> Result<Option<String>, String> {
     if !Path::new(&dir).is_dir() {
         return Err("Dossier introuvable".into());
     }
+    if import::on_card(Path::new(&dir)) {
+        return Err("C'est une carte mémoire : choisissez un dossier de votre PC. « Nouvelle collection » y copiera ensuite ces photos.".into());
+    }
     let (Reading { shoots, .. }, unread) = read_photos(Path::new(&dir));
     let rels: Vec<&str> = shoots.iter().map(|s| s.rel.as_str()).collect();
     edit(|st| st.change_root(&dir, &keys_with_twins(&shoots), &rels))?;
@@ -1086,10 +1089,21 @@ static COPYING: AtomicBool = AtomicBool::new(false);
 /// Différent de zéro : la copie en cours doit s'arrêter (voir `store::copy_no_clobber`).
 static STOP_COPY: AtomicI32 = AtomicI32::new(0);
 
-/// Tant qu'elle existe, une copie est en cours ; elle se termine même si un RAW abîmé fait paniquer le décodeur.
+#[link(name = "kernel32")]
+extern "system" {
+    /// Vaut pour le fil d'exécution qui l'appelle, jusqu'à l'appel suivant ; rend ce qu'il avait demandé avant.
+    fn SetThreadExecutionState(flags: u32) -> u32;
+}
+const ES_CONTINUOUS: u32 = 0x8000_0000;
+const ES_SYSTEM_REQUIRED: u32 = 1;
+
+/// Tant qu'elle existe, une copie est en cours, et le PC ne se met pas en veille de lui-même ; elle se termine même si un RAW abîmé
+/// fait paniquer le décodeur.
 struct Copying;
 impl Drop for Copying {
     fn drop(&mut self) {
+        // SAFETY : un drapeau
+        unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
         COPYING.store(false, Ordering::SeqCst);
     }
 }
@@ -1099,6 +1113,8 @@ fn start_copy() -> Result<Copying, String> {
         return Err("Une copie est déjà en cours.".into());
     }
     STOP_COPY.store(0, Ordering::SeqCst);
+    // SAFETY : un drapeau
+    unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED) };
     Ok(Copying)
 }
 
@@ -1508,6 +1524,8 @@ fn main() {
             import::import_open,
             import::import_check,
             import::import_run,
+            import::import_cut,
+            import::import_forget,
             import::import_progress,
             import::import_stop
         ])
@@ -1816,6 +1834,14 @@ mod tests {
         assert_eq!((r.copied, r.failed, r.notes), (2, 1, 0));
         assert!(r.failures[0].starts_with("absente.jpg : "), "l'échec dit quel fichier : {:?}", r.failures);
         assert_eq!(copy_progress(), (3, 3));
+        // pendant une copie, le PC ne se met pas en veille ; après, il peut (Windows rend l'état demandé avant cet appel)
+        let awake = |flags: u32| unsafe { SetThreadExecutionState(flags) } & 1 == 1;
+        awake(ES_CONTINUOUS);
+        {
+            let _copying = start_copy().unwrap();
+            assert!(awake(ES_CONTINUOUS | ES_SYSTEM_REQUIRED), "une copie en cours retient la veille");
+        }
+        assert!(!awake(ES_CONTINUOUS));
         // jamais dans le dossier photo, ni dans un de ses sous-dossiers, même écrit autrement
         let into = |p: PathBuf| copy_files(vec![k1.clone()], p.display().to_string(), None, None);
         assert!(into(root.clone()).is_err());
@@ -2004,6 +2030,13 @@ mod tests {
         std::fs::write(d.join("carte/IMG_8.ARW"), [fake_arw("2026:12:02 09:00:00", 1), vec![0]].concat()).unwrap();
         std::fs::write(d.join("carte/IMG_9.JPG"), self::jpeg(32, 8)).unwrap();
         assert_eq!(again("Corse"), (0, 0), "d'autres photos");
+        // ancien dossier renommé pour libérer son nom, sans relecture avant l'import : son tri le suit au lieu d'être effacé
+        assert!(set_photos(vec!["Corse/IMG_8.ARW".into()], None, Some(1)).unwrap().is_empty());
+        std::fs::rename(only.join("Corse"), only.join("Corse 2025")).unwrap();
+        std::fs::write(d.join("carte/IMG_8.ARW"), [fake_arw("2026:12:03 09:00:00", 1), vec![0; 2]].concat()).unwrap();
+        std::fs::write(d.join("carte/IMG_9.JPG"), self::jpeg(48, 8)).unwrap();
+        assert_eq!(again("Corse"), (0, 0), "la nouvelle collection est à trier");
+        assert_eq!(get_shoot("Corse 2025".into()).unwrap().raws[0].flag, 1, "l'ancienne garde son tri");
         set_root(root.display().to_string()).unwrap();
         get_home();
 
@@ -2235,7 +2268,7 @@ mod tests {
     /// Lire un en-tête suffit à télécharger une photo qui n'est qu'en ligne : l'accueil et la page d'un shooting ne l'ouvrent pas.
     #[test]
     fn photos_that_are_only_online_are_not_opened() {
-        let d = std::env::temp_dir().join(format!("planche-online-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("planche-en-ligne-{}", std::process::id()));
         std::fs::create_dir_all(d.join("s")).unwrap();
         for f in ["s/a.png", "s/b.png"] {
             image::RgbImage::new(40, 10).save(d.join(f)).unwrap();

@@ -54,6 +54,7 @@
     </div>
     <label class="search"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input id="q" type="search" placeholder="Rechercher une collection" aria-label="Rechercher une collection"></label>
     <span class="right">
+      <p id="pill" hidden></p>
       <button class="tool" id="helpBtn" aria-label="Aide et touches" title="Aide et touches (?)"><svg class="ic" aria-hidden="true"><use href="#i-help"/></svg></button>
       <button class="tool" id="setBtn" aria-label="Réglages" title="Réglages"><svg class="ic" aria-hidden="true"><use href="#i-reglages"/></svg></button>
     </span>
@@ -112,7 +113,6 @@
     </div>
   </footer>
 
-  <p id="pill" hidden></p>
   <p id="busy" hidden>Lecture du dossier…</p>
   <p id="toast" hidden></p>
   <!-- pour les lecteurs d'écran, toujours là : Windows n'annonce pas un message qui était caché. L'un dit où l'on en est, l'autre les messages -->
@@ -155,7 +155,7 @@
         <button class="tool" data-step="1" aria-label="Photo suivante" title="Photo suivante (→)"><svg class="ic" aria-hidden="true"><use href="#i-next"/></svg></button>
       </div>
       <div class="dockRight">
-        <span class="seg" id="lbZoom" role="group" aria-label="Zoom" title="Espace, Z, molette, ou un clic sur la photo"><button data-zoom="fit">Entière</button><button data-zoom="full">Agrandir</button></span>
+        <span class="seg" id="lbZoom" role="group" aria-label="Zoom" title="Espace, Z, molette, ou un clic sur la photo"><button data-zoom="fit">Entière</button><button data-zoom="full"><span>Agrandir</span></button></span>
         <button class="tool" id="lbInfoBtn" aria-label="Informations" title="Informations : vitesse, ouverture, ISO, focale (I)"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg></button>
       </div>
     </div>
@@ -238,7 +238,7 @@
       </menu>
     </form>
   </dialog>
-  <dialog id="impRun" aria-labelledby="impRunTitle">
+  <dialog id="impRun" tabindex="-1" aria-labelledby="impRunTitle">
     <h2 id="impRunTitle"></h2>
     <p id="impDone" role="status"></p>
     <progress aria-label="Avancement"></progress>

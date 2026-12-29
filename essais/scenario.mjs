@@ -128,8 +128,8 @@ async function scenario() {
     await image('1-reglages-clair');
     await app.clic('[data-look=dark]');
     await image('1-reglages');
-    // l'autre langue, puis retour : la page suit sans relancer, et revient exactement comme avant
-    const page = () => app.ev(`[...document.querySelectorAll('main, #view *, .bar *, dialog *')].map(e => [e.title, e.ariaLabel, e.placeholder, e.id === 'setCache' || e.textContent])`), avant = await page(), autre = LANGUE === 'fr' ? 'en' : 'fr';
+    // l'autre langue, puis retour : la page suit sans relancer, et revient exactement comme avant (sauf l'avancement des miniatures, dans la barre du haut)
+    const page = () => app.ev(`[...document.querySelectorAll('main, #view *, .bar :not(.right, #pill), dialog *')].map(e => [e.title, e.ariaLabel, e.placeholder, e.id === 'setCache' || e.textContent])`), avant = await page(), autre = LANGUE === 'fr' ? 'en' : 'fr';
     await app.clic(`[data-lang=${autre}]`);
     await app.jusqu(`document.querySelector('#setCache').textContent !== '…'`);
     assert.deepEqual(await app.ev(`[document.documentElement.lang, document.querySelector('#setDlg h2').textContent, document.querySelector('[data-place=favs]').textContent.includes('${autre === 'en' ? 'Favorites' : 'Favoris'}')]`),

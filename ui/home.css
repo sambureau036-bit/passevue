@@ -1,5 +1,6 @@
 /* Accueil : toutes les collections, leurs couvertures de même taille, le nom dessous */
-.cats { display: flex; flex: 1; gap: 4px; min-width: 0; padding: 2px 24px 2px 2px; overflow-x: auto; scrollbar-width: none; mask: linear-gradient(90deg, #000 calc(100% - 24px), transparent); }
+/* plus larges que la place : à la ligne, pas cachées derrière « Nouvelle collection » ; au-delà de trois rangs, elles défilent */
+.cats { display: flex; flex: 1; flex-wrap: wrap; gap: 2px 4px; min-width: 0; max-height: 94px; padding: 2px; overflow: hidden auto; scrollbar-width: thin; }
 .cats button { flex: none; padding: 3px 12px; background: none; border: 1px solid transparent; border-radius: 14px; color: var(--muted); font-weight: 600; white-space: nowrap; }
 .cats button:hover { color: var(--ink); background: var(--hover); }
 .cats button[aria-pressed="true"] { background: var(--on); color: var(--on-ink); }
@@ -23,7 +24,7 @@
 .version { margin: 0; padding: 0 16px 24px; color: var(--muted); font-size: 13px; text-align: center; }
 
 /* premier lancement, dossier introuvable ou vide : rien à chercher ni à ouvrir, le bouton du message suffit */
-body:has(.welcome) :is(#strip, #panel, #dock, .places, .bar .search) { display: none; }
+body:has(> #view > .welcome) :is(#strip, #panel, #dock, .places, .bar .search) { display: none; }
 .welcome { display: flex; flex-flow: row wrap; align-content: safe center; justify-content: center; gap: 0 8px; padding: 32px 24px; text-align: center; }
 .welcome > :is(img, h1, p) { flex-basis: 100%; }
 .welcome img { height: 88px; margin-bottom: 20px; object-fit: contain; }
@@ -31,5 +32,5 @@ body:has(.welcome) :is(#strip, #panel, #dock, .places, .bar .search) { display: 
 .welcome p { margin: 12px max(0px, 50% - 20em) 24px; color: var(--muted); font-size: 16px; line-height: 24px; text-wrap: pretty; white-space: pre-line; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .welcome .btn { min-height: 36px; margin: 4px 0; padding: 6px 20px; border-radius: 18px; font-size: 15px; }
 @media (max-height: 560px) { .welcome img { display: none; } }
-body:has(.welcome.reading) #busy { visibility: hidden; } /* le titre le dit déjà */
+body:has(> #view > .welcome.reading) #busy { visibility: hidden; } /* le titre le dit déjà */
 @media (max-width: 860px) { #newBtn span { display: none; } #newBtn { padding: 4px 10px; } }

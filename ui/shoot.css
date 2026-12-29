@@ -3,11 +3,12 @@
 .rename { max-width: 100%; padding: 0; overflow: hidden; background: none; border: 0; font: inherit; text-overflow: ellipsis; cursor: text; }
 .rename:is(:hover, :focus-visible) { text-decoration: underline 1px; text-underline-offset: 3px; }
 .acts { display: flex; flex: none; gap: 8px; margin-left: auto; }
-#copyKept { min-width: 178px; font-variant-numeric: tabular-nums; }
+#copyKept { min-width: 190px; font-variant-numeric: tabular-nums; } /* quatre chiffres y tiennent, en anglais aussi */
 #copyKept.off { visibility: hidden; }
 /* `pre` : l'espace avant le nom compte */
 .acts .line { gap: 0; white-space: pre; }
-@media (max-width: 1240px) { .acts .line span { display: none; } }
+/* page étroite, panneaux ouverts compris : « Ouvrir dans » s'en va, la place va au titre */
+@container view (width < 1200px) { .acts .line span { display: none; } }
 @container view (width < 860px) { body[data-view="shoot"] .head { flex-wrap: wrap; } body[data-view="shoot"] .head .who { flex-basis: 100%; } }
 .toShoot { text-underline-offset: 3px; }
 
@@ -73,7 +74,8 @@
 .favBtn:hover .ic { fill: rgb(255 255 255 / .45); }
 .favBtn[aria-pressed="true"] .ic, .marks .heart { fill: #fff; }
 .tile:hover .favBtn, .favBtn:focus-visible { opacity: 1; }
-.marks .heart { position: absolute; right: 8px; bottom: 8px; }
+/* sur la pastille des étoiles : blanc sur une photo claire, il ne se voyait pas */
+.marks .heart { position: absolute; right: 6px; bottom: 6px; width: 24px; height: 24px; padding: 2px; background: rgb(0 0 0 / .66); border-radius: 3px; filter: none; }
 .tile:hover .marks .heart { opacity: 0; }
 
 /* sélection : un cadre blanc (noir en thème clair) et sa coche ; un filet contraire le détache de toute photo */
@@ -110,7 +112,7 @@
 .square .foot { left: 4px; bottom: 5px; color: var(--ink) !important; }
 .square .heart, .square .favBtn .ic { fill: none; stroke: var(--ink); filter: none; }
 .square .marks .heart, .square .favBtn[aria-pressed="true"] .ic { fill: var(--ink); }
-.square .marks .heart { bottom: 6px; }
+.square .marks .heart { bottom: 4px; background: none; }
 .square .favBtn { bottom: 0; }
 
 /* Petite vignette (portrait en taille 120 : 65 à 80 px de large) : l'essentiel, sans cœur à cliquer sous un doigt qui vise la photo */
@@ -119,12 +121,15 @@
   .tile figcaption { top: auto; bottom: 26px; left: 4px; max-width: calc(100% - 8px); }
   .marks .exp { font-size: 0; }
   .marks .exp::after { content: "↗"; display: block; font-size: 12px; line-height: 16px; }
+  .foot { left: 4px; bottom: 4px; gap: 2px; padding: 0 3px 0 5px; }
+  .marks .heart { right: 4px; bottom: 4px; width: 20px; height: 20px; }
+  .square .tile figcaption { top: 4px; bottom: auto; left: 6px; }
+  .square .corner { display: none; }
+}
+/* verticale : « 5★ », sinon le cœur cache la dernière étoile */
+@container (width < 150px) {
   .marks .lr { gap: 2px; font-size: 0; letter-spacing: 0; }
   .marks .lr i, .marks .lr[data-n]::after { font-size: 12px; }
   .marks .lr[data-n]::after { content: attr(data-n) "★"; }
-  .foot { left: 4px; bottom: 4px; gap: 2px; padding: 0 3px 0 5px; }
-  .marks .heart { right: 5px; bottom: 5px; width: 17px; height: 17px; }
-  .square .tile figcaption { top: 4px; bottom: auto; left: 6px; }
-  .square .corner { display: none; }
 }
 @container (width < 100px) { .favBtn { display: none; } .tile:hover .marks .heart { opacity: 1; } }

@@ -72,6 +72,12 @@
 !macro NSIS_HOOK_POSTINSTALL
   WriteRegStr HKCU "${MANUPRODUCTKEY}" "Installer Language" $LANGUAGE
 
+  ; Windows garde une copie des icônes : sans ces signaux, le Bureau montre encore celle de la version d'avant. D'abord ces deux
+  ; fichiers (0x2000 : a changé ; 0x1005 : désigné par son chemin, attendre la prise en compte), puis toutes les icônes (0x08000000).
+  System::Call 'shell32::SHChangeNotify(i 0x2000, i 0x1005, w "$INSTDIR\${MAINBINARYNAME}.exe", p 0)'
+  System::Call 'shell32::SHChangeNotify(i 0x2000, i 0x1005, w "$DESKTOP\${PRODUCTNAME}.lnk", p 0)'
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0x1000, p 0, p 0)'
+
   ; L'ancien désinstalleur, lancé sans fenêtre (/S), retire aussi ses raccourcis ; il n'efface le tri que si l'on coche sa case, et
   ; Passevue le reprend tel quel (même identifiant).
   !insertmacro DossierAncien
